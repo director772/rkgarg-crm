@@ -261,7 +261,9 @@ export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
   items.sort((a, b) => {
     if (a.canAccess !== b.canAccess) return a.canAccess ? -1 : 1;
     let d = 0;
-    if (['overdue', 'due', 'upcoming'].includes(bucketName)) d = new Date(a.nextFollowupAt).getTime() - new Date(b.nextFollowupAt).getTime();
+    // Overdue: sabse nayi date upar, sabse purani neeche. Baaki: jo pehle aana hai wo upar.
+    if (bucketName === 'overdue') d = new Date(b.nextFollowupAt).getTime() - new Date(a.nextFollowupAt).getTime();
+    else if (['due', 'upcoming'].includes(bucketName)) d = new Date(a.nextFollowupAt).getTime() - new Date(b.nextFollowupAt).getTime();
     else if (bucketName === 'done') d = (Date.parse(b.lastCallAt) || 0) - (Date.parse(a.lastCallAt) || 0);
     else d = (Number(b.score) || 0) - (Number(a.score) || 0);
     return d || String(a.id).localeCompare(String(b.id));
@@ -358,7 +360,7 @@ async function visitDashboard(env, s, fromDate, toDate, r = new Run(env)) {
     if (!lead || (s.role !== 'Owner' && lead.crm !== s.teamMemberName)) return;
     const date = visitDay(g.PlannedDate), actual = iso(g.ActualAt, 'Actual visit');
     items.push({ id: g.ID, leadId: lead.id, name: lead.name, mobile: lead.mobile, crm: lead.crm, lastCall: lead.lastCallAt ? fmtDateTime(lead.lastCallAt) : '', date, status: g.Status, actual,
-      actualDisplay: actual ? fmtDateTime(actual) : '—', convertedDisplay: g.Status === 'Converted' ? fmtDateTime(g.UpdatedAt) : '—', note: g.Note, version: Number(g.Version) });
+      actualDisplay: actual ? fmtDateTime(actual) : '—', convertedDisplay: g.Status === 'Converted' ? fmtDateTime(g.UpdatedAt) : '—', convertedAt: g.Status === 'Converted' ? (toIso(g.UpdatedAt) || '') : '', note: g.Note, version: Number(g.Version) });
   });
   // Earlier "Visit Scheduled" responses without a visit record appear once per customer.
   const represented = new Set(items.map(v => String(v.leadId))), candidates = new Set();
