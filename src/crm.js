@@ -374,6 +374,24 @@ async function visitDashboard(env, s, fromDate, toDate, r = new Run(env)) {
       note: 'Earlier Visit Scheduled response — confirm visit date or update outcome.', version: 0, legacy: true });
   });
   const pending = v => ['Planned', 'Rescheduled'].includes(v.status), scheduled = items.filter(v => v.date === today && v.status !== 'Cancelled');
+  // Date nikal gayi to kyun: visit date ke baad kitni call hui, kitni baar phone nahi uthaya, aakhri call me kya hua.
+  const late = items.filter(v => pending(v) && v.date && v.date < today);
+  if (late.length) {
+    const ids = [...new Set(late.map(v => String(v.leadId)))], from = dayRangeUtc(late.reduce((m, v) => v.date < m ? v.date : m, today), today)[0], calls = [];
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      calls.push(...await all(r.db, `SELECT LeadID, CallDate, Response, Note FROM CallLog WHERE CallDate >= ? AND LeadID IN (${part.map(() => '?').join(',')})`, from, ...part));
+    }
+    const byLead = new Map();
+    calls.forEach(c => { const k = String(c.LeadID), at = toIso(c.CallDate); if (!at) return; if (!byLead.has(k)) byLead.set(k, []); byLead.get(k).push({ at, resp: String(c.Response || ''), note: String(c.Note || '') }); });
+    late.forEach(v => {
+      const start = dayRangeUtc(v.date, v.date)[0], list = (byLead.get(String(v.leadId)) || []).filter(c => c.at >= start).sort((a, b) => a.at.localeCompare(b.at));
+      const lastC = list[list.length - 1];
+      v.after = { n: list.length, notPicked: list.filter(c => c.resp.trim().toLowerCase() === 'not picked').length,
+        last: lastC ? { at: fmtDateTime(lastC.at), resp: lastC.resp, note: lastC.note } : null,
+        days: Math.max(0, Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(v.date + 'T00:00:00Z')) / 86400000)) };
+    });
+  }
   const counts = { scheduled: scheduled.length, arrived: scheduled.filter(v => ['Done', 'Converted'].includes(v.status)).length, remaining: scheduled.filter(pending).length,
     doneToday: items.filter(v => v.actual && dayKey(v.actual) === today).length, overdue: items.filter(v => pending(v) && !!v.date && v.date < today).length };
   return { today, counts, items: items.sort((a, b) => a.date.localeCompare(b.date)), fromDate, toDate };
