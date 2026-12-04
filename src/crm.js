@@ -41,7 +41,7 @@ class Run {
   /** Only the calls needed (keeps each request light). */
   todayCallRows(now) {
     const [a, b] = dayRangeUtc(dayKey(now), dayKey(now));
-    return this.get('callsToday', `SELECT LeadID, CallDate, CRM, CreatedBy FROM CallLog WHERE CallDate >= '${a}' AND CallDate < '${b}' ORDER BY rowid`);
+    return this.get('callsToday', `SELECT LeadID, CallDate, CRM, CreatedBy, Response FROM CallLog WHERE CallDate >= '${a}' AND CallDate < '${b}' ORDER BY rowid`);
   }
   visitCallRows() { return this.get('visitCalls', "SELECT LeadID FROM CallLog WHERE lower(trim(Response))='visit scheduled'"); }
   visitRows() { return this.get('visits', 'SELECT * FROM Visits ORDER BY rowid'); }
@@ -56,7 +56,7 @@ function dayRangeUtc(fromDay, toDay) {
   return [a, b];
 }
 function callsToday(logs, users, now) {
-  const all = new Set(), by = Object.create(null), ent = Object.create(null), today = dayKey(now);
+  const all = new Set(), by = Object.create(null), ent = Object.create(null), talk = Object.create(null), talkAll = new Set(), today = dayKey(now);
   let userTeams = null, entries = 0;
   logs.forEach(r => {
     const d = r.CallDate, id = String(r.LeadID || '');
@@ -69,11 +69,13 @@ function callsToday(logs, users, now) {
       if (!userTeams) { userTeams = Object.create(null); users.forEach(u => userTeams[String(u.Username).trim()] = u.TeamMemberName); }
       crm = userTeams[String(r.CreatedBy).trim()] || '';
     }
-    if (crm) { if (!by[crm]) by[crm] = new Set(); by[crm].add(id); ent[crm] = (ent[crm] || 0) + 1; }
+    const picked = String(r.Response || '').trim().toLowerCase() !== 'not picked';
+    if (picked) talkAll.add(id);
+    if (crm) { if (!by[crm]) by[crm] = new Set(); by[crm].add(id); ent[crm] = (ent[crm] || 0) + 1; if (picked) { if (!talk[crm]) talk[crm] = new Set(); talk[crm].add(id); } }
   });
   const counts = Object.create(null), idsByCrm = Object.create(null);
   Object.keys(by).forEach(k => { counts[k] = by[k].size; idsByCrm[k] = Array.from(by[k]); });
-  return { total: all.size, byCrm: counts, ids: Array.from(all), idsByCrm, entries, entriesByCrm: ent };
+  return { total: all.size, byCrm: counts, ids: Array.from(all), idsByCrm, entries, entriesByCrm: ent, talkAll, talkByCrm: talk };
 }
 function bucket(lead, now) {
   if (lead.status === 'closed') return '';
@@ -100,6 +102,24 @@ const takenMessage = crm => 'Ye customer ab ' + (crm || 'kisi aur CRM') + ' ke p
 function summary(s, leads, calls, now) {
   const out = { done: s.role === 'Owner' ? calls.total : (calls.byCrm[s.teamMemberName] || 0), doneCalls: s.role === 'Owner' ? (calls.entries || 0) : ((calls.entriesByCrm || {})[s.teamMemberName] || 0), fresh: 0, due: 0, overdue: 0, upcoming: 0, unscheduled: 0 };
   leads.forEach(l => { if (!visibleTo(s, l)) return; const b = bucket(l, now); if (b) out[b]++; });
+  return out;
+}
+
+/**
+ * Aaj jin customers ko call hui: kitne naye (aaj pehli baar call) aur kitne purane, aur kitno se baat hui.
+ * Sirf aaj ke customers ki purani call dekhte hai (index se) — halki query.
+ */
+async function addNewOldSplit(db, s, calls, now, out) {
+  const ids = s.role === 'Owner' ? calls.ids : ((calls.idsByCrm || {})[s.teamMemberName] || []);
+  const talk = s.role === 'Owner' ? calls.talkAll : ((calls.talkByCrm || {})[s.teamMemberName] || new Set());
+  const start = dayRangeUtc(dayKey(now), dayKey(now))[0], old = new Set();
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    (await all(db, `SELECT DISTINCT LeadID FROM CallLog WHERE CallDate < ? AND CallDate <> '' AND LeadID IN (${part.map(() => '?').join(',')})`, start, ...part)).forEach(r => old.add(String(r.LeadID)));
+  }
+  const t = id => talk && talk.has(id);
+  out.newCust = ids.filter(id => !old.has(id)).length; out.oldCust = ids.length - out.newCust;
+  out.newTalk = ids.filter(id => !old.has(id) && t(id)).length; out.oldTalk = ids.filter(id => old.has(id) && t(id)).length;
   return out;
 }
 /** held: Map LeadID -> CRM holding it. New customers held by someone else are skipped. */
@@ -166,7 +186,8 @@ export async function getBootstrapData(env, s) {
 }
 export async function getMyQueueSummary(env, s) {
   const r = new Run(env), now = new Date();
-  return summary(s, await r.leads(), callsToday(await r.todayCallRows(now), await r.userRows(), now), now);
+  const c = callsToday(await r.todayCallRows(now), await r.userRows(), now);
+  return addNewOldSplit(env.DB, s, c, now, summary(s, await r.leads(), c, now));
 }
 export async function getNextLead(env, s) {
   if (!s.teamMemberName) fail('This login is not linked to a CRM team member. Use the Owner Dashboard.');
@@ -176,7 +197,8 @@ export async function getMyCallsData(env, s) {
   const started = Date.now(), r = new Run(env), now = new Date();
   const [leads, logs, users] = await Promise.all([r.leads(), r.todayCallRows(now), r.userRows()]);
   const list = await myQueue(env.DB, s, leads, now);
-  return { summary: summary(s, leads, callsToday(logs, users, now), now), lead: list[0] || null, queue: list.slice(0, 8), serverMs: Date.now() - started };
+  const c = callsToday(logs, users, now);
+  return { summary: await addNewOldSplit(env.DB, s, c, now, summary(s, leads, c, now)), lead: list[0] || null, queue: list.slice(0, 8), serverMs: Date.now() - started };
 }
 
 async function ownerDashboard(env, s, searchQuery, allRows, r = new Run(env)) {
@@ -404,7 +426,7 @@ export async function getCrmScreenData(env, s, screen, fromDate, toDate) {
   const capture = async fn => { try { return await fn(); } catch (e) { return { loadError: String(e.message || e) }; } };
   let result;
   if (screen === 'owner') result = { report: await capture(() => ownerCallReport(env, s, fromDate, toDate, 0, 50, false, r)) };
-  else result = { calls: await capture(async () => { const now = new Date(), leads = await r.leads(); return { summary: summary(s, leads, callsToday(await r.todayCallRows(now), await r.userRows(), now), now), lead: nextList(s, leads, now)[0] || null }; }) };
+  else result = { calls: await capture(async () => { const now = new Date(), leads = await r.leads(); const c = callsToday(await r.todayCallRows(now), await r.userRows(), now); return { summary: await addNewOldSplit(env.DB, s, c, now, summary(s, leads, c, now)), lead: nextList(s, leads, now)[0] || null }; }) };
   result.visits = await capture(() => visitDashboard(env, s, today, today, r));
   result.serverMs = Date.now() - started;
   return result;
