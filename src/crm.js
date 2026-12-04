@@ -56,24 +56,24 @@ function dayRangeUtc(fromDay, toDay) {
   return [a, b];
 }
 function callsToday(logs, users, now) {
-  const all = new Set(), by = Object.create(null), today = dayKey(now);
-  let userTeams = null;
+  const all = new Set(), by = Object.create(null), ent = Object.create(null), today = dayKey(now);
+  let userTeams = null, entries = 0;
   logs.forEach(r => {
     const d = r.CallDate, id = String(r.LeadID || '');
     if (!d || !id) return;
     const date = new Date(d);
     if (isNaN(date.getTime()) || dayKey(date) !== today) return;
-    all.add(id);
+    all.add(id); entries++;
     let crm = r.CRM;
     if (!crm) {
       if (!userTeams) { userTeams = Object.create(null); users.forEach(u => userTeams[String(u.Username).trim()] = u.TeamMemberName); }
       crm = userTeams[String(r.CreatedBy).trim()] || '';
     }
-    if (crm) { if (!by[crm]) by[crm] = new Set(); by[crm].add(id); }
+    if (crm) { if (!by[crm]) by[crm] = new Set(); by[crm].add(id); ent[crm] = (ent[crm] || 0) + 1; }
   });
   const counts = Object.create(null), idsByCrm = Object.create(null);
   Object.keys(by).forEach(k => { counts[k] = by[k].size; idsByCrm[k] = Array.from(by[k]); });
-  return { total: all.size, byCrm: counts, ids: Array.from(all), idsByCrm };
+  return { total: all.size, byCrm: counts, ids: Array.from(all), idsByCrm, entries, entriesByCrm: ent };
 }
 function bucket(lead, now) {
   if (lead.status === 'closed') return '';
@@ -98,7 +98,7 @@ const HOLD_MS = 15 * 60000, HOLD_RENEW_MS = 10 * 60000, HOLD_COUNT = 3;
 const takenMessage = crm => 'Ye customer ab ' + (crm || 'kisi aur CRM') + ' ke paas hai (unhone pehle call kar li ya owner ne badla). Aapki entry save nahi hui.';
 
 function summary(s, leads, calls, now) {
-  const out = { done: s.role === 'Owner' ? calls.total : (calls.byCrm[s.teamMemberName] || 0), fresh: 0, due: 0, overdue: 0, upcoming: 0, unscheduled: 0 };
+  const out = { done: s.role === 'Owner' ? calls.total : (calls.byCrm[s.teamMemberName] || 0), doneCalls: s.role === 'Owner' ? (calls.entries || 0) : ((calls.entriesByCrm || {})[s.teamMemberName] || 0), fresh: 0, due: 0, overdue: 0, upcoming: 0, unscheduled: 0 };
   leads.forEach(l => { if (!visibleTo(s, l)) return; const b = bucket(l, now); if (b) out[b]++; });
   return out;
 }
