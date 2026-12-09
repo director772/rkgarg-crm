@@ -45,6 +45,20 @@ check(JSON.stringify(prof).includes('302001'), 'customer detail me pincode dikht
 const exp = (await call('sync', { key: env.SYNC_KEY, op: 'export', table: 'Leads' })).result;
 check(exp && exp.headers.includes('Pincode') && exp.headers.includes('State'), 'Google Sheet me Pincode aur State column jayenge');
 
+// Call card: purane customer pe call ke saath pincode
+const fu = new Date(Date.now() + 2 * 86400000).toISOString();
+const old1 = await api('createLead', neha, Object.assign({}, noPin, { mobile: '9811100011', city: 'Jaipur' }), 'pin-old-1');
+await api('saveCallOutcome', neha, { leadId: old1.leadId, knownRowVersion: 1, response: 'Interested', nextActionType: 'Call', nextFollowupAt: fu, note: '', pincode: '302001', state: 'Rajasthan', pinCity: 'Jaipur' }, 'pin-call-1');
+let o = sql('SELECT * FROM Leads WHERE ID=?', old1.leadId)[0];
+check(o.Pincode === '302001' && o.State === 'Rajasthan' && o.City === 'Jaipur' && o.Disposition === 'Interested', 'call ke saath purane customer ka pincode + state save');
+await api('saveCallOutcome', neha, { leadId: old1.leadId, knownRowVersion: 2, response: 'Call Later', nextActionType: 'Call', nextFollowupAt: fu, note: '' }, 'pin-call-2');
+o = sql('SELECT * FROM Leads WHERE ID=?', old1.leadId)[0];
+check(o.Pincode === '302001' && o.Disposition === 'Call Later', 'agli call me pincode na bheja to waisa hi rehta hai');
+const old2 = await api('createLead', neha, Object.assign({}, noPin, { mobile: '9811100012', city: 'Mansarovar' }), 'pin-old-2');
+await api('saveCallOutcome', neha, { leadId: old2.leadId, knownRowVersion: 1, response: 'Interested', nextActionType: 'Call', nextFollowupAt: fu, note: '', pincode: '302020', state: 'Rajasthan', pinCity: 'Jaipur' }, 'pin-call-3');
+check(sql('SELECT City FROM Leads WHERE ID=?', old2.leadId)[0].City === 'Mansarovar', 'pehle se likhi city nahi badalti');
+check(String(await apiErr('saveCallOutcome', neha, { leadId: old2.leadId, knownRowVersion: 2, response: 'Interested', nextActionType: 'Call', nextFollowupAt: fu, note: '', pincode: '12ab' }, 'pin-call-4')).includes('Pincode 6 digit'), 'call me galat pincode pe message');
+
 // pincode list file
 const list = JSON.parse(readFileSync(new URL('../public/pincodes.json', import.meta.url), 'utf8'));
 const look = p => list.d[list.p[p]];

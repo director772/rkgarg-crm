@@ -879,7 +879,9 @@ async function validateLead(db, x, allowUnknown, productOptional, cityOptional) 
 function callInput(p) {
   return { leadId: String(p.leadId || ''), version: Number(p.knownRowVersion), response: text(p.response, 'Response', 100), nextActionType: text(p.nextActionType, 'Next action', 100),
     nextFollowupAt: iso(p.nextFollowupAt, 'Next follow-up'), note: text(p.note, 'Note', 3000), callDate: iso(p.callDate, 'Call date'),
-    visitDate: p.response === 'Visit Scheduled' ? String(p.visitDate || '') : '' };
+    visitDate: p.response === 'Visit Scheduled' ? String(p.visitDate || '') : '',
+    // Call ke saath pincode (purane customer): na bheja to kuch nahi badalta.
+    pincode: p.pincode === undefined ? undefined : pincodeInput(p.pincode), state: p.state === undefined ? undefined : text(p.state, 'State', 80), pinCity: p.pinCity === undefined ? undefined : text(p.pinCity, 'City', 150) };
 }
 function validateCall(x, now) {
   if (!Object.prototype.hasOwnProperty.call(RESPONSE_TO_STATUS, x.response)) fail('Select a valid customer response.');
@@ -1045,6 +1047,11 @@ async function callSave(env, s, x, requestId, action, details) {
     const after = Object.assign({}, before, details ? { Name: details.name, Mobile: details.mobile, City: details.city, Source: details.source, Product: details.product, Pincode: keepOr(details.pincode, before.Pincode), State: keepOr(details.state, before.State) } : {}, {
       CRM: crm, Status: RESPONSE_TO_STATUS[x.response], Disposition: x.response, LastCallAt: timing.date, NextActionType: timing.action, NextFollowupAt: timing.followup,
       Note: x.note || before.Note || '', LastUpdatedAt: stamp, LastUpdatedBy: s.username, RowVersion: Number(before.RowVersion) + 1 });
+    if (!details && x.pincode !== undefined) {
+      after.Pincode = x.pincode; after.State = x.pincode ? (x.state || '') : '';
+      // City pehle se likhi ho to waisi hi rehti hai; khaali ho tab pincode wali city bharte hai.
+      if (!String(before.City || '').trim() && x.pincode && x.pinCity) after.City = x.pinCity;
+    }
     const list = [
       ...leadUpdate(db, before, after, requestId),
       ...await callLogPlan(db, s, x.leadId, crm, timing, x, stamp),
