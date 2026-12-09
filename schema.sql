@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS Leads (
   LastUpdatedAt TEXT DEFAULT '',
   LastUpdatedBy TEXT DEFAULT '',
   RowVersion INTEGER DEFAULT 1,
-  LastReq TEXT DEFAULT ''
+  LastReq TEXT DEFAULT '',
+  Pincode TEXT DEFAULT '',
+  State TEXT DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS Leads_Mobile ON Leads(Mobile);
 CREATE INDEX IF NOT EXISTS Leads_CRM ON Leads(CRM);

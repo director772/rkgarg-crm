@@ -10,7 +10,7 @@ import { activeTeam } from './auth.js';
 /** Sheet tab name -> table + key column + column types. */
 export const TABLES = {
   Leads: { table: 'Leads', key: 'ID', ints: ['Score', 'RowVersion'],
-    cols: ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'CreatedBy', 'LastUpdatedAt', 'LastUpdatedBy', 'RowVersion'] },
+    cols: ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'CreatedBy', 'LastUpdatedAt', 'LastUpdatedBy', 'RowVersion', 'Pincode', 'State'] },
   CallLog: { table: 'CallLog', key: 'ID', ints: [],
     cols: ['ID', 'LeadID', 'CallDate', 'Response', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedBy', 'CreatedAt', 'CRM', 'UpdatedAt', 'UpdatedBy'] },
   Users: { table: 'Users', key: 'Username', ints: [], bools: ['Active'],
@@ -28,7 +28,7 @@ export const TABLES = {
 };
 /** Columns a person may change by typing in the Sheet. */
 const SHEET_EDITABLE = {
-  Leads: ['Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note'],
+  Leads: ['Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'Pincode', 'State'],
   CallLog: ['CallDate', 'Response', 'NextActionType', 'NextFollowupAt', 'Note', 'CRM'],
   Users: ['DisplayName', 'Role', 'TeamMemberName', 'Active'],
   Team: ['Active'],

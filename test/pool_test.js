@@ -116,5 +116,44 @@ check(!(await api('getBootstrapData', owner)).team.includes('Neha'), 'Neha remov
 const again = await api('adminRemoveCrmAccess', owner, 'neha', 'Dimpy');
 check(again.success && again.moved === 0, 'pressing again is safe (nothing moves twice)');
 
+// ---- "Saare number kahan hai": har customer ek hi dabbe me, atke hue alag dikhte hai ----
+const past = new Date(Date.now() - 3600000).toISOString();
+await sync({ op: 'append', table: 'Leads', headers: H, rows: [
+  ['R1', 'No Date', '9820001001', 'Delhi', 'WhatsApp', 'Jeans', 'Dimpy', 'callback', 'Call Later', 5, past, 'Call', '', '', '2026-10-01T05:00:00.000Z', 'owner', '', '', 1],
+  ['R2', 'Gone CRM', '9820001002', 'Delhi', 'WhatsApp', 'Jeans', 'Neha', 'callback', 'Call Later', 5, past, 'Call', past, '', '2026-10-01T05:00:00.000Z', 'owner', '', '', 1],
+  ['R3', 'Spelling', '9820001003', 'Delhi', 'WhatsApp', 'Jeans', 'dimpy ', 'callback', 'Call Later', 5, past, 'Call', future(1), '', '2026-10-01T05:00:00.000Z', 'owner', '', '', 1]
+] });
+const rot = await api('getRotation', owner);
+const sumRot = ['naye', 'abhi', 'aage', 'band', 'noDate', 'noCrm'].reduce((t, k) => t + rot[k], 0);
+check(sumRot + rot.other === rot.total && rot.other === 0, 'har customer ek hi dabbe me: ' + JSON.stringify(rot));
+check(rot.total === sql('SELECT COUNT(*) AS n FROM Leads')[0].n, 'kul number = Leads table');
+for (const k of ['naye', 'abhi', 'aage', 'band', 'noDate', 'noCrm']) {
+  const l = await api('getRotationList', owner, k);
+  check(l.total === rot[k], k + ' list = ' + rot[k] + ' (' + l.total + ')');
+}
+const ids = async k => (await api('getRotationList', owner, k)).rows.map(r => r.id);
+check((await ids('noDate')).includes('R1'), 'call hui par date nahi → atka hua');
+check((await ids('noCrm')).includes('R2') && (await ids('noCrm')).includes('R3'), 'CRM ka login band / spelling galat → atka hua');
+const nayeRows = (await api('getRotationList', owner, 'naye')).rows;
+check(nayeRows.every((r, i) => r.line === i + 1), 'naye list me line number');
+check(await apiErr('getRotation', dimpy) !== null, 'CRM ye check nahi dekh sakti (sirf owner)');
+
+// ---- "Number dusre CRM ko do" ----
+const st = await api('getStaleCustomers', owner, 'Dimpy', 0);
+check(st.rows.some(r => r.id === 'R1' && r.noDate), 'Dimpy ka bina date wala number list me: ' + st.rows.map(r => r.id));
+check(await apiErr('getStaleCustomers', dimpy, 'Dimpy', 0) !== null, 'CRM ye list nahi dekh sakti');
+check(await apiErr('updateCustomersCrm', owner, { ids: ['R1'], to: 'Neha' }, 'tr-test-0001') !== null, 'band login wale CRM ko transfer nahi hota');
+const tr = await api('updateCustomersCrm', owner, { ids: ['R1', 'R2'], to: 'Bhawna' }, 'tr-test-0002');
+check(tr.moved === 2, 'do number Bhawna ko: ' + tr.message);
+const r1 = sql('SELECT CRM, NextFollowupAt, RowVersion FROM Leads WHERE ID=?', 'R1')[0];
+check(r1.CRM === 'Bhawna' && r1.NextFollowupAt && r1.RowVersion === 2, 'R1 ab Bhawna ka, aaj ki date padi (panel pe aayega)');
+const bq = await api('getMyCallsData', bhawna);
+check(bq.queue.some(l => l.id === 'R1') && bq.queue.some(l => l.id === 'R2'), 'Bhawna ke panel pe dono number aa gaye');
+const again2 = await api('updateCustomersCrm', owner, { ids: ['R1', 'R2'], to: 'Bhawna' }, 'tr-test-0002');
+check(again2.moved === 2 && sql('SELECT RowVersion FROM Leads WHERE ID=?', 'R1')[0].RowVersion === 2, 'same request dobara = kuch dobara nahi badla');
+const again3 = await api('updateCustomersCrm', owner, { ids: ['R1'], to: 'Bhawna' }, 'tr-test-0003');
+check(again3.moved === 0 && again3.skipped === 1, 'pehle se Bhawna ka = chhod diya');
+check(sql("SELECT COUNT(*) AS n FROM AuditLog WHERE Action='TRANSFER_SELECTED'")[0].n === 1, 'audit me likha gaya');
+
 console.log(`\n${ok} ok, ${bad} failed | DB queries: ${env.DB.queries}, transactions: ${env.DB.batches}`);
 process.exit(bad ? 1 : 0);

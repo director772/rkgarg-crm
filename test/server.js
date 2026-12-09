@@ -17,6 +17,8 @@ export function startServer(port = 0) {
       const r = await handle(new Request('http://x' + url.pathname, { method: req.method, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined }), env, decodeURIComponent(url.pathname.slice(5)));
       res.writeHead(r.status, { 'content-type': 'application/json' }); res.end(await r.text()); return;
     }
+    if (url.pathname === '/pincodes.json') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(fs.readFileSync(new URL('../public/pincodes.json', import.meta.url).pathname)); return; }
+    if (url.pathname === '/html2canvas.min.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(fs.readFileSync(new URL('../public/html2canvas.min.js', import.meta.url).pathname)); return; }
     res.writeHead(200, { 'content-type': 'text/html' }); res.end(fs.readFileSync(html));
   });
   return new Promise(ok => srv.listen(port, '127.0.0.1', () => ok({ srv, env, port: srv.address().port })));

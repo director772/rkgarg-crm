@@ -13,7 +13,7 @@ export const RESPONSE_TO_STATUS = { 'Interested': 'interested', 'Call Later': 'c
 /** Customer dukaan aaya / maal liya — call card se seedha. Isse Visit record bhi Done / Converted hota hai. */
 const VISIT_RESULT = ['Shop Visit Done', 'Product Purchased'];
 const ALLOWED_ACTIONS = ['Call', 'WhatsApp', 'Catalogue Follow-up', 'Visit Reminder', 'Close Lead'];
-export const LEAD_FIELDS = ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'CreatedBy', 'LastUpdatedAt', 'LastUpdatedBy', 'RowVersion'];
+export const LEAD_FIELDS = ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'CreatedBy', 'LastUpdatedAt', 'LastUpdatedBy', 'RowVersion', 'Pincode', 'State'];
 
 /* ---------------- Reading ---------------- */
 
@@ -28,7 +28,7 @@ export function leadObj(r) {
     id: r.ID, name: r.Name, mobile: r.Mobile, city: r.City, source: r.Source, product: r.Product, crm: r.CRM,
     status: r.Status, disposition: r.Disposition, score: Number(r.Score) || 0,
     lastCallAt: toIso(r.LastCallAt), nextActionType: r.NextActionType, nextFollowupAt: toIso(r.NextFollowupAt),
-    note: r.Note, createdAt: toIso(r.CreatedAt), rowVersion: Number(r.RowVersion) || 0
+    note: r.Note, createdAt: toIso(r.CreatedAt), rowVersion: Number(r.RowVersion) || 0, pincode: r.Pincode || '', state: r.State || ''
   };
   return Object.defineProperties(o, displayProps);
 }
@@ -680,7 +680,7 @@ async function funnelVisitMax(db) {
   return vMax;
 }
 async function funnelData(db) {
-  const [ls, vMax] = await Promise.all([all(db, 'SELECT ID, CRM, Disposition, LastCallAt, CreatedAt, City FROM Leads'), funnelVisitMax(db)]);
+  const [ls, vMax] = await Promise.all([all(db, 'SELECT ID, CRM, Disposition, LastCallAt, CreatedAt, City, State FROM Leads'), funnelVisitMax(db)]);
   const blank = () => [0, 0, 0, 0, 0, 0, 0], tot = blank(), byCrm = {}, groups = {}, stG = {}, unknown = {};
   ls.forEach(l => {
     const lvl = funnelLevel(l, vMax.get(String(l.ID)) || 0), c = l.CRM || '(khaali)'; byCrm[c] = byCrm[c] || blank();
@@ -688,7 +688,7 @@ async function funnelData(db) {
     groups[key] = groups[key] || [c, dk, blank()];
     for (let i = 0; i <= lvl; i++) { tot[i]++; byCrm[c][i]++; groups[key][2][i]++; }
     // State: City ke naam se. Jo pakka na mile wo "Pata nahi".
-    const st = stateOf(l.City) || '', sk = st + '|' + dk + '|' + c;
+    const st = l.State || stateOf(l.City) || '', sk = st + '|' + dk + '|' + c;
     stG[sk] = stG[sk] || [st, dk, c, 0, 0, 0]; stG[sk][3]++; if (lvl >= 3) stG[sk][4]++; if (lvl >= 6) stG[sk][5]++;
     if (!st) { const raw = String(l.City || '').trim() || '(city khaali)'; unknown[raw] = (unknown[raw] || 0) + 1; }
   });
@@ -717,10 +717,10 @@ export async function getFunnelList(env, s, crm, from, upto, stage) {
 export async function getStateList(env, s, state, crm, from, upto) {
   requireOwner(s);
   state = String(state || ''); crm = String(crm || ''); from = String(from || ''); upto = String(upto || '');
-  const ls = await all(env.DB, 'SELECT ID, Name, Mobile, City, CRM, Disposition, LastCallAt, NextFollowupAt, Note, CreatedAt FROM Leads');
+  const ls = await all(env.DB, 'SELECT ID, Name, Mobile, City, State, CRM, Disposition, LastCallAt, NextFollowupAt, Note, CreatedAt FROM Leads');
   const rows = [];
   ls.forEach(l => {
-    if ((stateOf(l.City) || '') !== state) return;
+    if ((l.State || stateOf(l.City) || '') !== state) return;
     if (crm && (l.CRM || '(khaali)') !== crm) return;
     if (from) { const dk = l.CreatedAt && !isNaN(new Date(l.CreatedAt).getTime()) ? dayKey(new Date(l.CreatedAt)) : ''; if (!dk || dk < from || (upto && dk > upto)) return; }
     rows.push({ id: String(l.ID), name: l.Name || '', mobile: l.Mobile || '', crm: l.CRM || '', response: (l.City ? 'City: ' + l.City + ' · ' : 'City khaali · ') + (l.Disposition || ''),
@@ -858,8 +858,16 @@ async function operation(env, s, action, requestId, input, build) {
 function leadInput(p) {
   if (!p) fail('Missing lead details.');
   return { mobile: normalizeMobile(p.mobile), name: text(p.name, 'Customer name', 200), city: text(p.city, 'City', 150), source: text(p.source, 'Source', 100),
-    product: text(p.product, 'Product', 500), crm: text(p.crm, 'CRM', 150), note: text(p.note, 'Note', 3000) };
+    product: text(p.product, 'Product', 500), crm: text(p.crm, 'CRM', 150), note: text(p.note, 'Note', 3000),
+    // Pincode na bheja ho (purani screen) to undefined — purana pincode waisa hi rehta hai.
+    pincode: p.pincode === undefined ? undefined : pincodeInput(p.pincode), state: p.state === undefined ? undefined : text(p.state, 'State', 80) };
 }
+function pincodeInput(v) {
+  const pin = String(v == null ? '' : v).replace(/\s+/g, '');
+  if (pin && !/^[1-9][0-9]{5}$/.test(pin)) fail('Pincode 6 digit ka hona chahiye (jaise 110006).');
+  return pin;
+}
+const keepOr = (v, old) => v === undefined ? (old || '') : v;
 async function validateLead(db, x, allowUnknown, productOptional, cityOptional) {
   if (!isValidMobile(x.mobile)) fail('Enter a valid 10 digit mobile number.');
   const labels = allowUnknown === true ? { source: 'Source' } : { name: 'Customer name', city: 'City', source: 'Source', product: 'Product / requirement' };
@@ -953,7 +961,7 @@ function leadUpdate(db, before, after, requestId) {
 /** Customer details changed in the same save (e.g. mobile corrected during a legacy call) — kept in AuditLog. */
 function detailChanges(before, after) {
   const changes = {};
-  ['Name', 'Mobile', 'City', 'Source', 'Product'].forEach(h => { if (String(before[h] || '') !== String(after[h] || '')) changes[h] = { before: before[h], after: after[h] }; });
+  ['Name', 'Mobile', 'City', 'Pincode', 'State', 'Source', 'Product'].forEach(h => { if (String(before[h] || '') !== String(after[h] || '')) changes[h] = { before: before[h], after: after[h] }; });
   return Object.keys(changes).length ? { changes } : {};
 }
 const pick = r => { const o = {}; LEAD_FIELDS.forEach(k => o[k] = r[k]); return o; };
@@ -968,7 +976,7 @@ async function createLeadImpl(env, s, payload, requestId, withCall) {
     const dup = await leadByMobile(db, input.mobile);
     if (dup) return { early: duplicateResult(s, dup) };
     const now = new Date(), stamp = now.toISOString(), id = uuid();
-    const lead = { ID: id, Name: input.name, Mobile: input.mobile, City: input.city, Source: input.source, Product: input.product, CRM: input.crm, Status: 'fresh', Disposition: 'Yet To Call', Score: 8,
+    const lead = { ID: id, Name: input.name, Mobile: input.mobile, City: input.city, Source: input.source, Product: input.product, CRM: input.crm, Pincode: input.pincode || '', State: input.state || '', Status: 'fresh', Disposition: 'Yet To Call', Score: 8,
       LastCallAt: '', NextActionType: 'Call', NextFollowupAt: '', Note: input.note, CreatedAt: stamp, CreatedBy: s.username, LastUpdatedAt: stamp, LastUpdatedBy: s.username, RowVersion: 1, LastReq: requestId };
     const list = [];
     const details = { mobile: input.mobile, crm: input.crm, requestId };
@@ -1000,9 +1008,9 @@ export async function updateLead(env, s, payload, requestId) {
     const dup = await leadByMobile(db, x.mobile);
     if (dup && dup.ID !== row.ID) return { early: duplicateResult(s, dup) };
     const before = pick(row), stamp = new Date().toISOString();
-    const after = Object.assign({}, before, { Name: x.name, Mobile: x.mobile, City: x.city, Source: x.source, Product: x.product, CRM: x.crm, Note: x.note, LastUpdatedAt: stamp, LastUpdatedBy: s.username, RowVersion: Number(before.RowVersion) + 1 });
+    const after = Object.assign({}, before, { Name: x.name, Mobile: x.mobile, City: x.city, Source: x.source, Product: x.product, CRM: x.crm, Note: x.note, Pincode: keepOr(x.pincode, before.Pincode), State: keepOr(x.state, before.State), LastUpdatedAt: stamp, LastUpdatedBy: s.username, RowVersion: Number(before.RowVersion) + 1 });
     const changes = {};
-    ['Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Note'].forEach(h => { if (String(before[h]) !== String(after[h])) changes[h] = { before: before[h], after: after[h] }; });
+    ['Name', 'Mobile', 'City', 'Pincode', 'State', 'Source', 'Product', 'CRM', 'Note'].forEach(h => { if (String(before[h] || '') !== String(after[h] || '')) changes[h] = { before: before[h], after: after[h] }; });
     if (!Object.keys(changes).length) return { early: { success: true, unchanged: true, leadId: x.leadId } };
     return {
       result: { success: true, leadId: x.leadId },
@@ -1034,7 +1042,7 @@ async function callSave(env, s, x, requestId, action, details) {
     }
     const now = new Date(), timing = validateCall(x, now), stamp = now.toISOString();
     const before = pick(row);
-    const after = Object.assign({}, before, details ? { Name: details.name, Mobile: details.mobile, City: details.city, Source: details.source, Product: details.product } : {}, {
+    const after = Object.assign({}, before, details ? { Name: details.name, Mobile: details.mobile, City: details.city, Source: details.source, Product: details.product, Pincode: keepOr(details.pincode, before.Pincode), State: keepOr(details.state, before.State) } : {}, {
       CRM: crm, Status: RESPONSE_TO_STATUS[x.response], Disposition: x.response, LastCallAt: timing.date, NextActionType: timing.action, NextFollowupAt: timing.followup,
       Note: x.note || before.Note || '', LastUpdatedAt: stamp, LastUpdatedBy: s.username, RowVersion: Number(before.RowVersion) + 1 });
     const list = [

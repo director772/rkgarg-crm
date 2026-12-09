@@ -9,8 +9,19 @@ import { SCHEMA_STATEMENTS } from './schema.js';
 
 /** Creates any missing tables once per server start (safe, never deletes data). */
 let schemaReady = null;
+/** Columns added after the first version: purani database me ek baar apne aap jud jaate hai. */
+const ADDED_COLUMNS = { Leads: ['Pincode', 'State'] };
+async function addMissingColumns(db) {
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set(((await db.prepare(`PRAGMA table_info(${table})`).all()).results || []).map(r => r.name));
+    for (const c of cols) if (!have.has(c)) {
+      try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${c} TEXT DEFAULT ''`).run(); }
+      catch (e) { if (!/duplicate column/i.test(String(e && e.message || e))) throw e; }
+    }
+  }
+}
 function ensureSchema(db) {
-  if (!schemaReady) schemaReady = db.batch(SCHEMA_STATEMENTS.map(sql => db.prepare(sql))).catch(e => { schemaReady = null; throw e; });
+  if (!schemaReady) schemaReady = db.batch(SCHEMA_STATEMENTS.map(sql => db.prepare(sql))).then(() => addMissingColumns(db)).catch(e => { schemaReady = null; throw e; });
   return schemaReady;
 }
 
