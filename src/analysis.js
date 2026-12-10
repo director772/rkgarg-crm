@@ -31,11 +31,12 @@ async function readCore(db) {
   const now = Date.now();
   // Call lines: pichhle 13 mahine (trend 12 mahine + is mahine). Isse purani call nahi padhte.
   const since = new Date(Date.UTC(new Date(now + IST).getUTCFullYear(), new Date(now + IST).getUTCMonth() - 12, 1) - IST).toISOString();
-  const [leads, calls, visits, team] = await Promise.all([
+  const [leads, calls, visits, team, users] = await Promise.all([
     all(db, 'SELECT ID, Name, Mobile, CRM, Source, Product, City, State, Pincode, Disposition, Status, LastCallAt, NextFollowupAt, CreatedAt, CreatedBy, Note FROM Leads'),
     all(db, 'SELECT LeadID, CallDate, Response, CRM, CreatedBy FROM CallLog WHERE CallDate >= ?', since),
     all(db, 'SELECT LeadID, CRM, Status, ActualAt, UpdatedAt FROM Visits'),
-    activeTeam(db)
+    activeTeam(db),
+    all(db, 'SELECT Username, DisplayName, TeamMemberName, Role FROM Users')
   ]);
   const vMax = new Map(), rank = { Planned: 1, Rescheduled: 1, Cancelled: 1, Done: 2, Converted: 3 };
   const vis = visits.map(v => {
@@ -54,6 +55,17 @@ async function readCore(db) {
     cl.push(x);
     const f = byLead.get(x.lead); if (!f || t < f.t) byLead.set(x.lead, x);
   });
+  // Lead kisne banaya: username → CRM ka naam (owner / upload alag pehchane jaate hai)
+  const who = new Map(users.map(u => [String(u.Username || '').trim().toLowerCase(), { name: String(u.TeamMemberName || u.DisplayName || u.Username || '').trim(), owner: u.Role === 'Owner' }]));
+  const creatorOf = (by, src) => {
+    const b = String(by || '').trim();
+    if (src === 'Legacy Import' || /^legacy|import/i.test(b)) return { name: 'Purana data upload (Legacy Import)', kind: 'upload' };
+    if (/^Sheet/i.test(b)) return { name: 'Google Sheet se', kind: 'auto' };
+    if (b === 'WhatsApp Ad') return { name: 'WhatsApp Ad (apne aap)', kind: 'auto' };
+    const u = who.get(b.toLowerCase());
+    if (u) return { name: u.owner ? u.name + ' (Owner)' : u.name, kind: u.owner ? 'owner' : 'crm' };
+    return { name: b || '(pata nahi)', kind: 'other' };
+  };
   const prodLabel = new Map();
   const recs = leads.filter(l => l.ID).map(l => {
     const id = String(l.ID), created = toMs(l.CreatedAt), next = toMs(l.NextFollowupAt), last = toMs(l.LastCallAt);
@@ -71,7 +83,8 @@ async function readCore(db) {
       id, name: l.Name || '', mobile: l.Mobile || '', note: l.Note || '', disp: l.Disposition || '', crm: String(l.CRM || '').trim() || '(khaali)',
       src: String(l.Source || '').trim() || '(likha nahi)', prod: pKey || '',
       city: onlyState ? 'state:' + st : cRaw.toLowerCase(), cityLabel: onlyState ? st + ' (sirf state likha)' : cRaw.replace(/\b\w/g, m => m.toUpperCase()),
-      state: st, pin: String(l.Pincode || '').trim(), onCall,
+      state: st, pin: String(l.Pincode || '').trim(), onCall, creator: creatorOf(l.CreatedBy, String(l.Source || '').trim()),
+      prodBad: !pRaw, cityBad: !cRaw, cityState: onlyState, nameBad: !meaningful(l.Name),
       created, cdk: ok(created) ? dayKey(created) : '', last, next, closed,
       pool: !closed && !ok(last) && !ok(next),
       lvl: funnelLevel({ Disposition: l.Disposition, LastCallAt: l.LastCallAt }, vMax.get(id) || 0),
@@ -241,7 +254,20 @@ export async function getTeamCard(env, s, from, to, fresh) {
       came: v.filter(x => R.inR(x.cameDk)).length, sold, baatPct: pct(o.baat.size, o.called.size), soldPer100: pct(sold, o.baat.size),
       firstMedian: median(fm), todayCalled: t ? t.called.size : 0, target: targetFor(target, c) };
   }).sort((a, b) => (b.active - a.active) || b.called - a.called || b.customers - a.customers);
-  return { asOf: fmtDateTime(new Date(C.at)), from: R.from, to: R.to, today, target, rows };
+  // Data kaun kaisa bhar raha hai: in dino me bane lead, banane wale ke hisaab se
+  const dq = new Map();
+  C.recs.forEach(r => {
+    if (!R.inR(r.cdk)) return;
+    const k = r.creator.name; let o = dq.get(k);
+    if (!o) dq.set(k, o = { creator: k, kind: r.creator.kind, created: 0, prodBad: 0, cityBad: 0, cityState: 0, pinEmpty: 0, nameBad: 0 });
+    o.created++; if (r.prodBad) o.prodBad++; if (r.cityBad) o.cityBad++; if (r.cityState) o.cityState++; if (!r.pin) o.pinEmpty++; if (r.nameBad) o.nameBad++;
+  });
+  // Follow-up date nahi daali (call hui, customer chalu, agli date khaali) — abhi ka haal, CRM ke hisaab se
+  const noFollow = new Map();
+  C.recs.forEach(r => { if (!r.closed && ok(r.last) && !ok(r.next)) noFollow.set(r.crm, (noFollow.get(r.crm) || 0) + 1); });
+  rows.forEach(r => { r.noFollow = noFollow.get(r.crm) || 0; });
+  const quality = [...dq.values()].sort((a, b) => (a.kind === 'crm' ? 0 : 1) - (b.kind === 'crm' ? 0 : 1) || b.created - a.created);
+  return { asOf: fmtDateTime(new Date(C.at)), from: R.from, to: R.to, today, target, rows, quality };
 }
 
 /* ---------------- Roz ka call target ---------------- */
@@ -304,6 +330,11 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
       else if (f === 'sold') ids = new Set(C.visits.filter(v => (!crm || v.crm === crm) && v.soldDk.slice(0, 7) === m).map(v => v.lead));
       else { const set = new Set(); C.calls.forEach(c => { if (c.dk.slice(0, 7) === m && (!crm || c.crm === crm) && (f === 'called' || INT.has(c.resp))) set.add(c.lead); }); ids = set; }
       break; }
+    case 'dq': { const f = a2 || 'created';
+      ids = C.recs.filter(r => R.inR(r.cdk) && r.creator.name === a1 && (f === 'created' || (f === 'pinEmpty' ? !r.pin : r[f])));
+      flag = r => [r.prodBad ? 'Product khaali / "...."' : '', r.cityBad ? 'City khaali / "...."' : r.cityState ? 'City me sirf state' : '', !r.pin ? 'Pincode nahi' : '', r.nameBad ? 'Naam nahi' : ''].filter(Boolean).join(' · ');
+      break; }
+    case 'noFollow': ids = C.recs.filter(r => !r.closed && ok(r.last) && !ok(r.next) && (!a1 || r.crm === a1)); flag = r => 'Call hui, agli call ki date nahi daali'; break;
     case 'team': { const c = a1, f = a2 || 'customers', L = C.recs.filter(r => r.crm === c);
       if (f === 'customers') ids = L; else if (f === 'chalu') ids = L.filter(r => !r.closed);
       else if (f === 'late') { ids = L.filter(r => ageBucket(r, nowMs) >= 0); flag = r => 'Late: ' + lateText(nowMs - r.next); }

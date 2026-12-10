@@ -103,5 +103,12 @@ check(J.firstOnCall === 1 && J.firstTotal === 5, 'call karte-karte bana lead (G)
 const cl = await api('getAnalysisList', owner, 'city', 'state:Uttar Pradesh|n', '', '', '', false);
 check(cl.total === 1 && cl.rows[0].id === 'G', 'sirf-state wali city ki list khulti hai');
 
+// Data kaun kaisa bhar raha hai
+const Q = await api('getTeamCard', owner, w7, today, true);
+const qn = Q.quality.find(q => q.creator === 'Neha');
+check(qn && qn.created === 2 && qn.prodBad === 1 && qn.cityBad === 1 && qn.cityState === 1 && qn.pinEmpty === 2, 'Neha ke banaye lead ki kamiyan: product 1, city 1, state 1, pincode 2: ' + JSON.stringify(qn));
+const ql = await api('getAnalysisList', owner, 'dq', 'Neha|prodBad', w7, today, '', false);
+check(ql.total === 1 && ql.rows[0].id === 'F' && /Product khaali/.test(ql.rows[0].flag), 'data kami ki list (F)');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);
