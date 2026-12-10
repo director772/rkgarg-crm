@@ -79,7 +79,7 @@ async function readCore(db) {
     const onlyState = !!cRaw && !!st && (cRaw.toLowerCase() === st.toLowerCase() || cRaw.replace(/[^a-z]/gi, '').length <= 3);
     const fc = byLead.get(id);
     // Lead CRM ne call karte-karte banaya (pehli call 2 min ke andar, usi bande ne) — "pehli call kitni der" mein nahi ginte
-    const onCall = !!fc && ok(created) && Math.abs(fc.t - created) <= 2 * MIN && !!fc.by && fc.by === String(l.CreatedBy || '').trim();
+    const onCall = !!fc && ok(created) && Math.abs(fc.t - created) <= 10 * MIN && !!fc.by && fc.by === String(l.CreatedBy || '').trim();
     return {
       id, name: l.Name || '', mobile: l.Mobile || '', note: l.Note || '', disp: l.Disposition || '', crm: String(l.CRM || '').trim() || '(khaali)',
       src: String(l.Source || '').trim() || '(likha nahi)', prod: pKey || '',
@@ -120,7 +120,7 @@ function officeStart(t) {
 }
 const FIRST_B = ['1 ghante ke andar', '1 – 4 ghante', 'Usi din (4 ghante se zyada)', 'Agle din', '2 – 3 din baad', '3 din se zyada', 'Abhi tak call nahi hui'];
 function firstBucket(r, nowMs) {
-  if (!ok(r.created) || r.onCall) return -1;
+  if (!ok(r.created) || !isNewLead(r)) return -1;
   if (!ok(r.firstAt) || r.firstAt < r.created - 5 * MIN) {
     // Call nahi hui (ya data purana — call lead banne se pehle ki)
     return ok(r.firstAt) ? -1 : (r.closed ? -1 : 6);
@@ -133,7 +133,9 @@ function firstBucket(r, nowMs) {
   const days = Math.round((Date.parse(d1 + 'T00:00:00Z') - Date.parse(d0 + 'T00:00:00Z')) / DAY);
   return days <= 1 ? 3 : days <= 3 ? 4 : 5;
 }
-const firstMinutes = r => !r.onCall && ok(r.created) && ok(r.firstAt) && r.firstAt >= r.created - 5 * MIN ? Math.max(0, (r.firstAt - officeStart(r.created)) / MIN) : null;
+// Pehli call ki der sirf asli naye lead ki: purana data upload (Legacy) aur call karte waqt bana lead nahi gine
+const isNewLead = r => !r.onCall && r.creator.kind !== 'upload';
+const firstMinutes = r => isNewLead(r) && ok(r.created) && ok(r.firstAt) && r.firstAt >= r.created - 5 * MIN ? Math.max(0, (r.firstAt - officeStart(r.created)) / MIN) : null;
 const AGE_B = ['1 din tak', '2 – 3 din', '4 – 7 din', '8 – 15 din', '16 – 30 din', '30 din se zyada'];
 function ageBucket(r, nowMs) {
   if (r.closed || !ok(r.next) || r.next > nowMs) return -1;
@@ -224,7 +226,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   // 5) Late kitna purana + 6) Pehli call kitni der mein
   const aging = AGE_B.map((label, i) => ({ i, label, n: 0, byCrm: {} }));
   L.forEach(r => { const b = ageBucket(r, nowMs); if (b < 0) return; aging[b].n++; aging[b].byCrm[r.crm] = (aging[b].byCrm[r.crm] || 0) + 1; });
-  const fc = L.filter(r => R.inR(r.cdk) && !r.onCall); // pehli call: is range mein bane lead (call pe bane lead chhod ke)
+  const fc = L.filter(r => R.inR(r.cdk) && isNewLead(r)); // pehli call: is range mein bane lead (call pe bane lead chhod ke)
   const first = FIRST_B.map((label, i) => ({ i, label, n: 0 }));
   fc.forEach(r => { const b = firstBucket(r, nowMs); if (b >= 0) first[b].n++; });
   const fMins = fc.map(firstMinutes).filter(x => x != null);
@@ -232,7 +234,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   return {
     asOf: fmtDateTime(new Date(C.at)), from: R.from, to: R.to, crm, cohortInRange: !!cohortInRange,
     kpi, trend, compare: { cur, prev, movers }, sources, products, cities, pincodes, pinCount, cohortTotal: coh.length, states,
-    aging, first, firstMedian: median(fMins), firstTotal: fc.length, firstOnCall: L.filter(r => R.inR(r.cdk) && r.onCall).length
+    aging, first, firstMedian: median(fMins), firstTotal: fc.length, firstOnCall: L.filter(r => R.inR(r.cdk) && r.onCall && r.creator.kind !== 'upload').length
   };
 }
 
