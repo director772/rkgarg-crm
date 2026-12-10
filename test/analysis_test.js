@@ -110,5 +110,14 @@ check(qn && qn.created === 2 && qn.prodBad === 1 && qn.cityBad === 1 && qn.cityS
 const ql = await api('getAnalysisList', owner, 'dq', 'Neha|prodBad', w7, today, '', false);
 check(ql.total === 1 && ql.rows[0].id === 'F' && /Product khaali/.test(ql.rows[0].flag), 'data kami ki list (F)');
 
+// Ek customer ki 2 Converted visit = 1 customer (Funnel jaisa)
+await sync({ op: 'append', table: 'CRM Visits', headers: ['ID', 'LeadID', 'CRM', 'PlannedDate', 'Status', 'ActualAt', 'Note', 'Version', 'UpdatedAt', 'UpdatedBy'],
+  rows: [['v2', 'A', 'Neha', dayKey(now), 'Converted', iso(now - 1200000), '', 1, iso(now - 1200000), 'neha']] });
+const U = await api('getOwnerAnalysis', owner, w7, today, '', false, true);
+const Ul = await api('getAnalysisList', owner, 'sold', '', w7, today, '', false);
+check(U.kpi.sold === 1 && Ul.total === 1, 'do Converted visit, ek customer → Maal liya 1 (list bhi 1)');
+const UT = await api('getTeamCard', owner, w7, today, true);
+check(UT.rows.find(r => r.crm === 'Neha').sold === 1 && U.trend[11].sold === 1, 'Team card aur trend me bhi 1');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

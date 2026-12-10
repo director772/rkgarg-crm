@@ -140,6 +140,8 @@ function ageBucket(r, nowMs) {
   return d <= 1 ? 0 : d <= 3 ? 1 : d <= 7 ? 2 : d <= 15 ? 3 : d <= 30 ? 4 : 5;
 }
 const median = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+/** Visit wale number: customer ek baar gina (ek customer ki 2 Converted visit = 1 customer) — Funnel jaisa. */
+const uniqLeads = (vs, f, test) => new Set(vs.filter(v => test(v[f])).map(v => v.lead)).size;
 const pct = (a, b) => b ? Math.round(a * 1000 / b) / 10 : 0;
 const monthKey = t => new Date(t + IST).toISOString().slice(0, 7);
 const lvlBlank = () => ({ n: 0, called: 0, baat: 0, int: 0, came: 0, sold: 0 });
@@ -174,7 +176,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   const kpi = {
     total: L.length, chalu: L.filter(r => !r.closed).length, newLeads: L.filter(r => R.inR(r.cdk)).length,
     called: cs.called.size, entries: cs.entries, baat: cs.baat.size, interested: cs.intr.size,
-    came: vIn.filter(v => R.inR(v.cameDk)).length, sold: vIn.filter(v => R.inR(v.soldDk)).length,
+    came: uniqLeads(vIn, 'cameDk', R.inR), sold: uniqLeads(vIn, 'soldDk', R.inR),
     late: L.filter(r => ageBucket(r, nowMs) >= 0).length,
     dueToday: L.filter(r => !r.closed && ok(r.next) && r.next > nowMs && dayKey(r.next) === today).length,
     fresh: L.filter(r => r.pool).length
@@ -183,11 +185,11 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   // 2) Mahine ka trend (12 mahine)
   const months = [];
   { const d = new Date(nowMs + IST); for (let i = 11; i >= 0; i--) months.push(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7)); }
-  const T = new Map(months.map(m => [m, { m, newLeads: 0, called: new Set(), int: new Set(), sold: 0 }]));
+  const T = new Map(months.map(m => [m, { m, newLeads: 0, called: new Set(), int: new Set(), sold: new Set() }]));
   L.forEach(r => { if (ok(r.created)) { const o = T.get(monthKey(r.created)); if (o) o.newLeads++; } });
   C.calls.forEach(c => { if (crm && c.crm !== crm) return; const o = T.get(c.dk.slice(0, 7)); if (!o) return; o.called.add(c.lead); if (INT.has(c.resp)) o.int.add(c.lead); });
-  vIn.forEach(v => { if (v.soldDk) { const o = T.get(v.soldDk.slice(0, 7)); if (o) o.sold++; } });
-  const trend = [...T.values()].map(o => ({ month: o.m, newLeads: o.newLeads, called: o.called.size, interested: o.int.size, sold: o.sold }));
+  vIn.forEach(v => { if (v.soldDk) { const o = T.get(v.soldDk.slice(0, 7)); if (o) o.sold.add(v.lead); } });
+  const trend = [...T.values()].map(o => ({ month: o.m, newLeads: o.newLeads, called: o.called.size, interested: o.int.size, sold: o.sold.size }));
 
   // 3) Is mahine vs pichhla mahina (same din tak)
   const tD = Number(today.slice(8, 10)), curFrom = today.slice(0, 8) + '01';
@@ -197,7 +199,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
     const RR = { inR: dk => !!dk && dk >= f && dk <= t }, c2 = callStats(C, RR, crm);
     const prods = new Map(); L.forEach(r => { if (RR.inR(r.cdk)) { const k = r.prod || ''; prods.set(k, (prods.get(k) || 0) + 1); } });
     return { from: f, to: t, newLeads: L.filter(r => RR.inR(r.cdk)).length, called: c2.called.size, baat: c2.baat.size, interested: c2.intr.size,
-      came: vIn.filter(v => RR.inR(v.cameDk)).length, sold: vIn.filter(v => RR.inR(v.soldDk)).length, prods };
+      came: uniqLeads(vIn, 'cameDk', RR.inR), sold: uniqLeads(vIn, 'soldDk', RR.inR), prods };
   };
   const cur = cmp(curFrom, today), prev = cmp(prevFrom, prevTo);
   const pk = new Set([...cur.prods.keys(), ...prev.prods.keys()]);
@@ -247,11 +249,11 @@ export async function getTeamCard(env, s, from, to, fresh) {
     const v = C.visits.filter(x => x.crm === c);
     const fm = L.filter(r => R.inR(r.cdk) && r.firstCrm === c).map(firstMinutes).filter(x => x != null);
     const late = L.filter(r => ageBucket(r, nowMs) >= 0), old = late.filter(r => ageBucket(r, nowMs) >= 3).length;
-    const sold = v.filter(x => R.inR(x.soldDk)).length;
+    const sold = uniqLeads(v, 'soldDk', R.inR);
     const t = td.byCrm.get(c);
     return { crm: c, active: C.team.includes(c), customers: L.length, chalu: L.filter(r => !r.closed).length, late: late.length, lateOld: old,
       entries: o.entries, called: o.called.size, baat: o.baat.size, interested: o.int.size,
-      came: v.filter(x => R.inR(x.cameDk)).length, sold, baatPct: pct(o.baat.size, o.called.size), soldPer100: pct(sold, o.baat.size),
+      came: uniqLeads(v, 'cameDk', R.inR), sold, baatPct: pct(o.baat.size, o.called.size), soldPer100: pct(sold, o.baat.size),
       firstMedian: median(fm), todayCalled: t ? t.called.size : 0, target: targetFor(target, c) };
   }).sort((a, b) => (b.active - a.active) || b.called - a.called || b.customers - a.customers);
   // Data kaun kaisa bhar raha hai: in dino me bane lead, banane wale ke hisaab se

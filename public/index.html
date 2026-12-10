@@ -1530,8 +1530,9 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     h+='</div>';
     const kept=ohDrillSave($('ownerHome'));$('ownerHome').innerHTML=h;ohRenderVisits();if(kept)ohDrillRestore();
   }
-  const OH_VIS=[['Visit tay hui (ab tak)','alltime:scheduled','#2563eb'],['Date nikal gayi — update baaki','today:overdue','#ea580c'],['Shop visits hui (ab tak)','alltime:done','#16a34a'],['Maal liya','alltime:converted','#15803d'],['Cancel','alltime:cancelled','#94a3b8']];
-  function ohVisitCount(mode){const today=toISTInput(new Date().toISOString()).slice(0,10);return visitData.filter(v=>visitMatches(v,mode,'','',today)).length;}
+  const OH_VIS=[['Visit tay hui (ab tak)','alltime:scheduled','#2563eb'],['Date nikal gayi — update baaki','today:overdue','#ea580c'],['Shop visits hui (ab tak)','alltime:done','#16a34a'],['Maal liya (customer)','alltime:converted','#15803d'],['Cancel','alltime:cancelled','#94a3b8']];
+  function ohVisitList(mode){const today=toISTInput(new Date().toISOString()).slice(0,10),rows=visitData.filter(v=>visitMatches(v,mode,'','',today));if(mode!=='alltime:converted')return rows;const seen=new Set();return rows.filter(v=>{const k=v.leadId||v.id;if(seen.has(k))return false;seen.add(k);return true;});}
+  function ohVisitCount(mode){return ohVisitList(mode).length;}
   function ohRenderVisits(){
     if(!$('ohVisits'))return;
     if(!S.ohVisitsReady){return;}
@@ -1577,7 +1578,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
       return {kicker:'PURANI LIST KA MILAAN',title:M[0]+': '+ohN(M[1]),meaning:M[2],source:M[3],tip:arg==='missing'&&ohN(M[1])?'Legacy Review kholo aur in number pe CALL NOW dabao — tab ye customer banenge.':'',list:{key:'milaan',arg},listLabel:'Mobile number list'};}
     if(key==='status'){const lbl={interested:'Interested / catalogue bheja',callback:'Dobara call karni hai',visit:'Visit tay hai',closed:'Band — mana kiya'}[arg]||arg;return {kicker:'CUSTOMER KA HAAL',title:lbl+': '+ohN(sm.status[arg]),meaning:{interested:'Inhe maal pasand hai, visit tay nahi hui. Sabse jaldi order inhi se.',callback:'Phone nahi uthaya ya baad me call bola.',visit:'Inhone dukaan aane ka din bataya hai.',closed:'Inhone mana kiya — ab call nahi aayegi.'}[arg]||'',source:'Customer ka abhi ka haal (aakhri call ka jawab).',list:{key:'status',arg}};}
     if(key==='crm'){const r=(sm.perCrm||[]).find(x=>x.crm===arg)||{},c=(H.crmCalls||[]).find(x=>x.crm===arg)||{};return {kicker:'CRM',title:arg,meaning:d+': '+ohN(c.called)+' customers ko call ('+ohN(c.entries)+' entry), '+ohN(c.connected)+' se baat, '+ohN(c.rnr)+' ne phone nahi uthaya.',source:'CRM ke customer list aur call history se.',nums:nums([['Kul customer',r.total],['Chalu',r.open],['Late (time nikal gaya)',r.overdue],['Band',r.closed],['Call hui ('+d+')',ohN(c.called)],['Kul call entry (sab din)',r.callEntries]]),links:ohN(r.overdue)?[[arg+' ke late customer ('+r.overdue+')','late',arg]]:[],list:{key:'crm',arg},listLabel:arg+' ki '+d+' ki calls'};}
-    if(key==='vis'){const lbl={'today:scheduled':'Aaj ki visit','today:arrived':'Aaj aaye','today:allArrivals':'Aaj shop aaye','today:remaining':'Aaj aana baaki','today:overdue':'Date nikal gayi — update baaki','alltime:scheduled':'Saari visits (ab tak)','alltime:done':'Visit ho gayi','alltime:converted':'Maal liya','alltime:cancelled':'Cancel','period:today':'Aaj aane wale','period:week':'Is hafte aane wale','period:nextWeek':'Agle hafte aane wale','period:month':'Is mahine aane wale'}[arg]||'Visits';
+    if(key==='vis'){const lbl={'today:scheduled':'Aaj ki visit','today:arrived':'Aaj aaye','today:allArrivals':'Aaj shop aaye','today:remaining':'Aaj aana baaki','today:overdue':'Date nikal gayi — update baaki','alltime:scheduled':'Saari visits (ab tak)','alltime:done':'Visit ho gayi','alltime:converted':'Maal liya (customer — ek customer ek baar)','alltime:cancelled':'Cancel','period:today':'Aaj aane wale','period:week':'Is hafte aane wale','period:nextWeek':'Agle hafte aane wale','period:month':'Is mahine aane wale'}[arg]||'Visits';
       return {kicker:'VISITS',title:lbl+': '+ohVisitCount(arg),meaning:{'today:overdue':'In customers ki visit ki date nikal gayi — wo aaye ya nahi, app me nahi bataya.'}[arg]||'Dukaan aane ke liye tay hui visits.',source:'Visit list (Customer visits) se.',tip:arg==='today:overdue'?'Har line pe "Update / Maal liya" dabao: aaya to Visit Done, maal liya to Converted, nahi aaya to nayi date ya Cancelled.':'',visits:arg};}
     return D[key]||null;
   }
@@ -1612,7 +1613,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
       (def.tip?'<div class="ohBox t2"><b class="t">AB KYA KARNA HAI</b>'+esc(def.tip)+'</div>':'')+
       (def.links&&def.links.length?'<div class="actions" style="justify-content:flex-start">'+def.links.map(l=>ohBtn(l[1],l[2],esc(l[0])+' ›','btn')).join('')+'</div>':'')+'<div id="ohDrillList"></div>';
     $('ohDrillBody').innerHTML=h;ohScrollDrill();
-    if(def.visits){const today=toISTInput(new Date().toISOString()).slice(0,10);const rows=visitData.filter(v=>visitMatches(v,def.visits,'','',today));$('ohDrillList').innerHTML='<h3>Customer list ('+rows.length+')</h3>'+(rows.map(ohVisitRow).join('')||'<p class="empty">Koi visit nahi.</p>');return;}
+    if(def.visits){const rows=ohVisitList(def.visits);$('ohDrillList').innerHTML='<h3>Customer list ('+rows.length+')</h3>'+(rows.map(ohVisitRow).join('')||'<p class="empty">Koi visit nahi.</p>');return;}
     if(!def.list)return;
     const [f,t]=ohDates();$('ohDrillList').innerHTML='<p class="help">Customer list aa rahi hai…</p>';
     try{const r=def.list.key==='source'?await rpc('getSourceList',[def.list.arg||'']):def.list.key==='milaan'?await rpc('getListMilaan',[def.list.arg||'']):await rpc('getOwnerList',[def.list.key,def.list.arg||'',f,t]);if(n!==OH.drillSeq||epoch!==S.epoch)return;
