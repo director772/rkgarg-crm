@@ -69,6 +69,7 @@ const WITH_SESSION = {
   resolveLegacyRecord: legacy.resolveLegacyRecord,
   getOwnerAnalysis: analysis.getOwnerAnalysis,
   getTeamCard: analysis.getTeamCard,
+  getHealthCard: analysis.getHealthCard,
   getAnalysisList: analysis.getAnalysisList,
   setCallTarget: analysis.setCallTarget,
   adminListUsers: auth.adminListUsers,

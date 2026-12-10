@@ -34,7 +34,7 @@ async function readCore(db) {
   const [leads, calls, visits, team, users] = await Promise.all([
     all(db, 'SELECT ID, Name, Mobile, CRM, Source, Product, City, State, Pincode, Disposition, Status, LastCallAt, NextFollowupAt, CreatedAt, CreatedBy, Note FROM Leads'),
     all(db, 'SELECT LeadID, CallDate, Response, CRM, CreatedBy FROM CallLog WHERE CallDate >= ?', since),
-    all(db, 'SELECT LeadID, CRM, Status, ActualAt, UpdatedAt FROM Visits'),
+    all(db, 'SELECT LeadID, CRM, Status, PlannedDate, ActualAt, UpdatedAt FROM Visits'),
     activeTeam(db),
     all(db, 'SELECT Username, DisplayName, TeamMemberName, Role FROM Users')
   ]);
@@ -42,8 +42,9 @@ async function readCore(db) {
   const vis = visits.map(v => {
     const k = String(v.LeadID || ''), r = rank[v.Status] || 1;
     if (r > (vMax.get(k) || 0)) vMax.set(k, r);
-    const act = toMs(v.ActualAt), upd = toMs(v.UpdatedAt);
+    const act = toMs(v.ActualAt), upd = toMs(v.UpdatedAt), plRaw = String(v.PlannedDate || '').trim(), plT = plRaw.length > 10 ? toMs(plRaw) : NaN, pl = ok(plT) ? dayKey(plT) : plRaw.slice(0, 10);
     return { lead: k, crm: String(v.CRM || '').trim() || '(khaali)', status: String(v.Status || ''),
+      planDk: /^\d{4}-\d{2}-\d{2}$/.test(pl) ? pl : '', open: v.Status === 'Planned' || v.Status === 'Rescheduled',
       cameDk: ['Done', 'Converted'].includes(v.Status) ? (ok(act) ? dayKey(act) : ok(upd) ? dayKey(upd) : '') : '',
       soldDk: v.Status === 'Converted' && ok(upd) ? dayKey(upd) : '' };
   });
@@ -272,6 +273,77 @@ export async function getTeamCard(env, s, from, to, fresh) {
   return { asOf: fmtDateTime(new Date(C.at)), from: R.from, to: R.to, today, target, rows, quality };
 }
 
+/* ---------------- Overall haal (report card: Achha / Theek / Kamzor) ---------------- */
+// Har hissa ek % ya ginti, aur do had: isse achha = Achha, isse bura = Kamzor, beech me = Theek.
+// up = zyada achha (jaise bikri), down = kam achha (jaise late).
+const HEALTH = [
+  { key: 'phone', title: 'Phone uthna', what: 'Jinko call hui, unme se kitno se baat hui', dir: 'up', good: 75, bad: 55, unit: '%', list: 'baat',
+    fix: 'Alag-alag time pe call karo — shaam 6–7 baje sabse zyada phone uthte hain.' },
+  { key: 'interest', title: 'Customer ka interest', what: 'Jinse baat hui, unme se kitne interested hue', dir: 'up', good: 60, bad: 40, unit: '%', list: 'interested',
+    fix: 'Ad / catalogue sahi customer nahi la raha — ad ka maal aur rate dobara dekho.' },
+  { key: 'visitTay', title: 'Visit tay karna', what: 'Interested customers me se kitno ki dukaan visit tay hui', dir: 'up', good: 25, bad: 12, unit: '%', list: 'visitPlan',
+    fix: 'Catalogue bhejte hi usi call me visit ka din aur time pakka karo.' },
+  { key: 'aaye', title: 'Visit pe aana', what: 'Jinki visit ki date aa chuki, unme se kitne sach me dukaan aaye', dir: 'up', good: 40, bad: 20, unit: '%', list: 'came',
+    fix: 'Visit se ek din pehle aur usi subah yaad dilane ka call karo.' },
+  { key: 'bikri', title: 'Bikri', what: 'Har 100 interested customer me se kitno ne maal liya', dir: 'up', good: 5, bad: 2, unit: '', list: 'sold',
+    fix: 'Pehle visit ko pakka karo — dukaan aane wale hi maal lete hain.' },
+  { key: 'late', title: 'Follow-up time pe', what: 'Chalu customers me se kitno ka follow-up abhi late hai (abhi ka haal)', dir: 'down', good: 15, bad: 35, unit: '%', list: 'late',
+    fix: 'Roz pehle purane late customers ko call karwao, phir naye.' },
+  { key: 'visitOld', title: 'Visit update', what: 'Jin visits ki date nikal gayi par "aaya / nahi aaya" update nahi hua (abhi ka haal)', dir: 'down', good: 10, bad: 30, unit: '%', list: 'visitOld',
+    fix: 'Roz shaam purani visits ko Aaya / Nahi aaya / Nayi date karwao.' },
+  { key: 'data', title: 'Data entry', what: 'CRM ki banayi naye leads me se kitno me product khaali ya "...." hai', dir: 'down', good: 10, bad: 30, unit: '%', list: '',
+    fix: 'Lead banate waqt product aur shehar zaroor bharwao.' },
+  { key: 'calls', title: 'Roz ke calls', what: 'Har CRM roz kitne customers ko call kar raha hai, target ke mukable (sabse kam wala CRM gina)', dir: 'up', good: 90, bad: 60, unit: '%', list: '',
+    fix: 'Jiske calls kam hain usse baat karo — Team tab me roz ka target dekho.' }
+];
+const gradeOf = (m, v) => v == null ? 'na' : m.dir === 'up' ? (v >= m.good ? 'g' : v < m.bad ? 'b' : 'm') : (v <= m.good ? 'g' : v > m.bad ? 'b' : 'm');
+export async function getHealthCard(env, s, from, to, crm, fresh) {
+  requireOwner(s);
+  const R = range(from, to); crm = String(crm || '');
+  const C = await core(env.DB, fresh === true), nowMs = Date.now(), today = dayKey(nowMs);
+  const target = await getTarget(env.DB);
+  const cs = callStats(C, R, crm);
+  const vIn = C.visits.filter(v => !crm || v.crm === crm);
+  const L = C.recs.filter(r => !crm || r.crm === crm);
+  const val = {}, MINN = 10; // itne se kam customer = "data kam hai", rang nahi lagta
+  const put = (k, n, d, extra) => { val[k] = Object.assign({ n, d, v: d >= MINN ? pct(n, d) : null }, extra || {}); };
+  put('phone', cs.baat.size, cs.called.size);
+  put('interest', cs.intr.size, cs.baat.size);
+  const planned = new Set(vIn.filter(v => R.inR(v.planDk) && v.planDk <= today).map(v => v.lead));
+  put('visitTay', planned.size, cs.intr.size);
+  put('aaye', uniqLeads(vIn, 'cameDk', R.inR), planned.size);
+  put('bikri', uniqLeads(vIn, 'soldDk', R.inR), cs.intr.size);
+  const chalu = L.filter(r => !r.closed);
+  put('late', chalu.filter(r => ageBucket(r, nowMs) >= 0).length, chalu.length);
+  const openV = vIn.filter(v => v.open && v.planDk);
+  put('visitOld', new Set(openV.filter(v => v.planDk < today).map(v => v.lead)).size, new Set(openV.map(v => v.lead)).size);
+  const made = C.recs.filter(r => R.inR(r.cdk) && r.creator.kind === 'crm' && (!crm || r.crm === crm || r.creator.name === crm));
+  put('data', made.filter(r => r.prodBad).length, made.length);
+  // Roz ke calls: har CRM — us din jitne customers ko call (ek customer ek baar), un dino me jab team ne kaam kiya
+  const days = new Set(), per = new Map();
+  C.calls.forEach(c => {
+    if (!R.inR(c.dk)) return; days.add(c.dk);
+    if (crm && c.crm !== crm) return;
+    let o = per.get(c.crm); if (!o) per.set(c.crm, o = { firstDk: c.dk, day: new Map() });
+    if (c.dk < o.firstDk) o.firstDk = c.dk;
+    let d = o.day.get(c.dk); if (!d) o.day.set(c.dk, d = new Set()); d.add(c.lead);
+  });
+  const crmRows = [...per.entries()].filter(([c]) => c !== '(khaali)' && (crm || C.team.includes(c))).map(([c, o]) => {
+    const workDays = [...days].filter(d => d >= o.firstDk).length || 1;
+    const tot = [...o.day.values()].reduce((a, x) => a + x.size, 0);
+    const avg = Math.round(tot / workDays), t = targetFor(target, c) || 60;
+    return { crm: c, avg, target: t, ratio: Math.round(avg * 100 / t), days: workDays, callDays: o.day.size };
+  }).filter(r => r.callDays >= 3).sort((a, b) => a.ratio - b.ratio); // 1-2 din hi call kiya (naya / test) = gina nahi
+  val.calls = { v: crmRows.length ? crmRows[0].ratio : null, rows: crmRows, targetSet: !!(target.all || Object.keys(target.crm).length) };
+
+  const items = HEALTH.map(m => Object.assign({ key: m.key, title: m.title, what: m.what, dir: m.dir, good: m.good, bad: m.bad, unit: m.unit, list: m.list, fix: m.fix }, val[m.key], { grade: gradeOf(m, val[m.key].v) }));
+  const graded = items.filter(i => i.grade !== 'na');
+  const score = graded.length ? graded.reduce((a, i) => a + (i.grade === 'g' ? 2 : i.grade === 'm' ? 1 : 0), 0) / graded.length : null;
+  const overall = score == null ? 'na' : score >= 1.5 ? 'g' : score >= 0.9 ? 'm' : 'b';
+  const count = { g: 0, m: 0, b: 0, na: 0 }; items.forEach(i => count[i.grade]++);
+  return { asOf: fmtDateTime(new Date(C.at)), from: R.from, to: R.to, crm, overall, score: score == null ? null : Math.round(score * 50), count, items };
+}
+
 /* ---------------- Roz ka call target ---------------- */
 // Meta table: Key 'call_target' = {"all": 60, "crm": {"Neha": 80}}  (customer ko call — ek customer ek baar)
 async function getTarget(db) {
@@ -336,6 +408,9 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
       ids = C.recs.filter(r => R.inR(r.cdk) && r.creator.name === a1 && (f === 'created' || (f === 'pinEmpty' ? !r.pin : r[f])));
       flag = r => [r.prodBad ? 'Product khaali / "...."' : '', r.cityBad ? 'City khaali / "...."' : r.cityState ? 'City me sirf state' : '', !r.pin ? 'Pincode nahi' : '', r.nameBad ? 'Naam nahi' : ''].filter(Boolean).join(' · ');
       break; }
+    case 'visitPlan': ids = new Set(C.visits.filter(v => (!crm || v.crm === crm) && R.inR(v.planDk) && v.planDk <= today).map(v => v.lead)); break;
+    case 'visitOld': ids = new Set(C.visits.filter(v => (!crm || v.crm === crm) && v.open && v.planDk && v.planDk < today).map(v => v.lead));
+      flag = r => { const v = C.visits.filter(x => x.lead === r.id && x.open && x.planDk && x.planDk < today).map(x => x.planDk).sort().pop(); return v ? 'Visit ki date thi: ' + v + ' — update nahi hua' : ''; }; break;
     case 'noFollow': ids = C.recs.filter(r => !r.closed && ok(r.last) && !ok(r.next) && (!a1 || r.crm === a1)); flag = r => 'Call hui, agli call ki date nahi daali'; break;
     case 'team': { const c = a1, f = a2 || 'customers', L = C.recs.filter(r => r.crm === c);
       if (f === 'customers') ids = L; else if (f === 'chalu') ids = L.filter(r => !r.closed);

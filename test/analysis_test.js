@@ -119,5 +119,23 @@ check(U.kpi.sold === 1 && Ul.total === 1, 'do Converted visit, ek customer → M
 const UT = await api('getTeamCard', owner, w7, today, true);
 check(UT.rows.find(r => r.crm === 'Neha').sold === 1 && U.trend[11].sold === 1, 'Team card aur trend me bhi 1');
 
+// Overall haal (report card)
+check(await apiErr('getHealthCard', neha, w7, today, '', false) === 'Not authorized for this action.', 'CRM overall haal nahi dekh sakta');
+// 2 purani visit (date nikal gayi, update nahi) + 1 aage ki
+await sync({ op: 'append', table: 'CRM Visits', headers: ['ID', 'LeadID', 'CRM', 'PlannedDate', 'Status', 'ActualAt', 'Note', 'Version', 'UpdatedAt', 'UpdatedBy'],
+  rows: [['v3', 'E', 'Neha', iso(Date.parse(dayKey(now - 3 * D) + 'T00:00:00+05:30')), 'Planned', '', '', 1, iso(now - 5 * D), 'neha'],
+         ['v4', 'C', 'Dimpy', dayKey(now + 2 * D), 'Planned', '', '', 1, iso(now), 'dimpy']] });
+const HC = await api('getHealthCard', owner, w7, today, '', true);
+const hi = k => HC.items.find(i => i.key === k);
+check(HC.items.length === 9 && ['g', 'm', 'b', 'na'].includes(HC.overall), 'report card: 9 hisse + overall');
+check(hi('phone').d < 10 && hi('phone').v === null && hi('phone').grade === 'na', 'kam customer → rang nahi (na): ' + JSON.stringify([hi('phone').n, hi('phone').d]));
+check(hi('visitOld').n === 1 && hi('visitOld').d === 2, 'purani visit 1 (E, IST date sahi padhi) / khuli visit 2: ' + JSON.stringify(hi('visitOld')));
+const vo = await api('getAnalysisList', owner, 'visitOld', '', w7, today, '', false);
+check(vo.total === 1 && vo.rows[0].id === 'E' && /update nahi hua/.test(vo.rows[0].flag), 'purani visit ki list = E');
+const vp = await api('getAnalysisList', owner, 'visitPlan', '', w7, today, '', false);
+check(vp.total === hi('visitTay').n, 'visit tay list = number (' + vp.total + ')');
+check(hi('late').n === 2, 'late 2');
+check(HC.count.g + HC.count.m + HC.count.b + HC.count.na === 9, 'ginti jod = 9');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);
