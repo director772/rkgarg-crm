@@ -1246,7 +1246,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     $('lvFsConv').textContent=(vf[0]?(vf[5]*100/vf[0]).toFixed(1):'0')+'%';$('lvFsPipe').textContent=Math.max(0,v[2]-v[5]);$('lvFsPipeHow').textContent=v[2]+' interested − '+v[5]+' ne maal liya = '+Math.max(0,v[2]-v[5])+' · in par mehnat karo';$('lvFsWon').textContent=count(vf[5]);
     $('lvFxNote').innerHTML=(P?'<div class="lvFxBan"><span>Andaza dekh rahe ho — ye future ka andaza hai, asli data nahi.</span><button type="button" class="lvResetBtn" data-lv-freset>↺ Asli data pe wapas</button></div>':'<div class="lvFxOkRow"><span class="lvFxOk">✓ Asli data dikh raha hai — '+esc(LV.fCrm||'Sab CRM')+'</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="lvResetBtn" data-lv-freset>↺ Asli data pe wapas</button></span></div>')+(P?'':'');
   }
-  $('ohLive').addEventListener('input',e=>{
+  $('page-owner').addEventListener('input',e=>{
     const real=lvFunnelData();if(!real)return;
     const ensure=()=>{if(!lvPlan()){LV.fx=lvPlanStart(real);LV.mode='plan';}};
     if(e.target.closest('[data-lv-sn]')||e.target.id==='lvSnN'){ensure();LV.fx.n=Math.max(0,Math.round(Number(e.target.value)||0));lvSavePlan();const sn=$('lvSN');if(sn&&LV.fx.n>Number(sn.max))sn.max=String(LV.fx.n*2);paintFunnel(real);return;}
