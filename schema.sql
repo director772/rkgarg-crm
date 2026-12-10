@@ -243,3 +243,18 @@ CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportBatches_delete AFTER DELETE ON 
 CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_insert AFTER INSERT ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', NEW.RecordKey, 'u'); END;
 CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_update AFTER UPDATE ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', NEW.RecordKey, 'u'); END;
 CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_delete AFTER DELETE ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', OLD.RecordKey, 'd'); END;
+
+-- WhatsApp ad se aaye message ka hisaab (sirf ad / pincode wale). Sheet mein nahi jaata.
+CREATE TABLE IF NOT EXISTS WaInbox (
+  MsgID TEXT PRIMARY KEY,
+  Mobile TEXT DEFAULT '',
+  Name TEXT DEFAULT '',
+  AdID TEXT DEFAULT '',
+  AdTitle TEXT DEFAULT '',
+  AdUrl TEXT DEFAULT '',
+  Text TEXT DEFAULT '',
+  LeadID TEXT DEFAULT '',
+  Result TEXT DEFAULT '',
+  ReceivedAt TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS WaInbox_Received ON WaInbox(ReceivedAt);

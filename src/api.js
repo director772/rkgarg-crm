@@ -3,7 +3,9 @@
 import * as auth from './auth.js';
 import * as crm from './crm.js';
 import * as legacy from './legacy.js';
+import * as analysis from './analysis.js';
 import { syncApi } from './sync.js';
+import { handleWebhook } from './whatsapp.js';
 import { UserError } from './util.js';
 import { SCHEMA_STATEMENTS } from './schema.js';
 
@@ -65,6 +67,10 @@ const WITH_SESSION = {
   getLegacyQueue: legacy.getLegacyQueue,
   getLegacyPage: legacy.getLegacyPage,
   resolveLegacyRecord: legacy.resolveLegacyRecord,
+  getOwnerAnalysis: analysis.getOwnerAnalysis,
+  getTeamCard: analysis.getTeamCard,
+  getAnalysisList: analysis.getAnalysisList,
+  setCallTarget: analysis.setCallTarget,
   adminListUsers: auth.adminListUsers,
   adminCreateCrmUser: auth.adminCreateCrmUser,
   adminRemoveCrmAccess: auth.adminRemoveCrmAccess
@@ -75,6 +81,12 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 
 export async function handle(request, env, name) {
+  // WhatsApp ad leads (provider yahan bhejta hai). GET bhi chalta hai (link check / Meta verify).
+  if (name === 'wa-webhook') {
+    if (!env.DB) return json({ ok: false, error: 'Database is not connected.' }, 500);
+    try { await ensureSchema(env.DB); } catch (e) { console.error('schema', e); return json({ ok: false, error: 'Server error.' }, 500); }
+    return handleWebhook(request, env);
+  }
   if (request.method !== 'POST') return json({ ok: false, error: 'Use POST.' }, 405);
   if (!env.DB) return json({ ok: false, error: 'Database is not connected. In Cloudflare: Settings > Bindings > add D1 database as DB.' }, 500);
   let body;
@@ -88,6 +100,8 @@ export async function handle(request, env, name) {
     else if (Object.prototype.hasOwnProperty.call(WITH_SESSION, name)) {
       const session = await auth.requireSession(env, body.token);
       result = await WITH_SESSION[name](env, session, ...(Array.isArray(body.args) ? body.args : []));
+      // Kuch save hua → Analysis ka 60 sec wala yaad kiya data hatao, agli baar taaza aaye.
+      if (/^(save|create|update|resolve|approve|adminCreate|adminRemove|setCallTarget)/.test(name)) analysis.forgetAnalysis();
     } else return json({ ok: false, error: 'Unknown action: ' + name }, 404);
     return json({ ok: true, result: result === undefined ? null : result });
   } catch (e) {

@@ -62,6 +62,16 @@ Kuch nahi karna — app pehli baar chalte hi tables khud bana leta hai (`schema.
 
 ---
 
+## Owner Dashboard (naya)
+- **Upar ek hi filter:** din (Aaj / Kal / 7 din / Is mahine / Pichhla mahina / 3 mahine / apni date) + CRM — saare tab pe lagta hai
+- **4 tab:**
+  - 📞 **Aaj ka kaam** — "Ek nazar mein" 12 number (naye lead, call, baat, interested, dukaan aaye, maal liya, late, aaj baaki, naye call baaki, pehli call kitni der mein) + late follow-up + 2 ghante ki calling
+  - 👥 **Team** — har CRM ka report card (call, baat %, interested, maal liya, 100 baat me se maal, pehli call), **roz ka call target** (CRM ko My Calls pe patti dikhti hai), late kitne din purana CRM-wise
+  - 📋 **Reports** — Funnel, State, Daily MIS, customer ka haal, visits, source (purana sab yahin)
+  - 📊 **Analysis** — mahine dar mahine trend, is mahine vs pichhla mahina, product ki demand, source / product / shehar / pincode ka nateeja (kitno ne maal liya), naqsha, late kitna purana, naye lead ko pehli call kitni der mein
+- Har number pe dabao → customer list
+- Speed / Cloudflare: Team aur Analysis ka data sirf tab kholne pe aata hai (background mein kabhi nahi), aur 60 second yaad rehta hai — tab badlo to dobara nahi padhta. Naqsha sirf Analysis tab pe load hota hai.
+
 ## Naye customer sabke liye
 - Jis customer pe abhi tak call nahi hui, wo **sab CRM** ki My Calls mein aata hai (chahe kisi ek CRM ko diya ho)
 - Jo CRM pehli call save karta hai, customer **usi ka** ho jaata hai (CRM column badal jaata hai), follow-up bhi wahi karega
@@ -72,6 +82,31 @@ Kuch nahi karna — app pehli baar chalte hi tables khud bana leta hai (`schema.
 - Chuno ki uske chalu customer kis CRM ko dene hain → confirm
 - Login turant band, chalu customer + pending visits naye CRM ko (follow-up date wahi), purani call history uske naam se safe
 - Pehle se hataye CRM ke customer atke hon toh unki line mein **Customers doosre CRM ko do**
+
+## WhatsApp Ad se lead apne aap (Click-to-WhatsApp ads)
+- Ad pe click karke jo customer WhatsApp pe message karta hai, wo **apne aap app mein naya customer** ban jaata hai
+  (Source: **Meta Ad**, note mein ad ka naam + customer ka pehla message)
+- Sab CRM ki "naye customer" line mein **sabse upar** aata hai. Jo pehle call kare, customer uska
+- Mobile pehle se app mein hai to naya nahi banta: note lagta hai "WhatsApp Ad se dobara aaya" aur customer
+  uske CRM ki **aaj ki list** mein aa jaata hai (band customer bhi dobara khul jaata hai)
+- Customer 6 digit **pincode** bheje aur app mein pincode khaali ho to pincode, city, state apne aap bhar jaate hain
+- Normal chat (dost, supplier) ke message pe app kuch nahi padhta, kuch nahi likhta — Cloudflare limit bachi rehti hai
+
+### Setup (ek baar)
+1. Cloudflare → Pages project **rkgarg-crm → Settings → Variables and Secrets → Add**
+   - Type: **Secret** · Name: `WA_HOOK_KEY` · Value: *(chat mein diya hua lamba code)*
+   - Save → **Deployments** → latest pe **⋯ → Retry deployment**
+2. Check: browser mein `https://rkgarg-crm.pages.dev/api/wa-webhook?key=<WA_HOOK_KEY>` kholo →
+   "WhatsApp link sahi hai." aana chahiye
+3. WhatsApp provider (Coexistence wala, taaki number phone ke Business app pe bhi chalta rahe) ke panel mein
+   **Webhook URL** daalo: `https://rkgarg-crm.pages.dev/api/wa-webhook?key=<WA_HOOK_KEY>`
+   - **DoubleTick:** web.doubletick.io → Settings → Webhooks → Create New Webhook → URL daalo → apna WhatsApp number chuno →
+     Messaging mein **MESSAGE_RECEIVED** aur **CALL_TO_WHATSAPP_MESSAGE_RECEIVED** chuno → Save
+   - **360dialog / Meta ka asli format** bhejne wala koi bhi provider: wahi URL, "incoming messages" ke liye
+4. Phone ke WhatsApp Business app mein **Settings → Business tools → Greeting message** chalu karo, jaise:
+   *"Namaste! RK Garg Jeans mein swagat hai. Apna 6 digit pincode bhejiye taaki hum transport aur rate bata sakein."*
+
+> Phone ka WhatsApp Business app kam se kam **har 13 din mein ek baar** kholna zaroori hai, warna Meta jod tod deta hai.
 
 ## Sheet ke niyam (sync chalu hone ke baad)
 - Leads, CallLog, Users, Team, CRM Visits, LegacyReview mein cell badlo → kuch second mein app mein
@@ -92,7 +127,7 @@ Free Cloudflare plan abhi ke data ke liye kaafi hai. Agar kabhi screen pe "Serve
 
 ## Developer tests
 ```
-npm test                         # API (47 checks) on local SQLite
+npm test                         # API + WhatsApp ad leads, on local SQLite
 node test/browser_test.js        # real index.html in a simulated browser
 node test/sync_test.mjs          # Apps Script sync file against a local server
 ```

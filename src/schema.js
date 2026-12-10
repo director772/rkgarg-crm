@@ -76,5 +76,7 @@ export const SCHEMA_STATEMENTS = [
  "CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportBatches_delete AFTER DELETE ON LegacyImportBatches BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportBatches', OLD.BatchID, 'd'); END",
  "CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_insert AFTER INSERT ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', NEW.RecordKey, 'u'); END",
  "CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_update AFTER UPDATE ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', NEW.RecordKey, 'u'); END",
- "CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_delete AFTER DELETE ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', OLD.RecordKey, 'd'); END"
+ "CREATE TRIGGER IF NOT EXISTS SyncLog_LegacyImportRows_delete AFTER DELETE ON LegacyImportRows BEGIN INSERT INTO SyncLog (Tab, K, Op) VALUES ('LegacyImportRows', OLD.RecordKey, 'd'); END",
+ "CREATE TABLE IF NOT EXISTS WaInbox (\n  MsgID TEXT PRIMARY KEY,\n  Mobile TEXT DEFAULT '',\n  Name TEXT DEFAULT '',\n  AdID TEXT DEFAULT '',\n  AdTitle TEXT DEFAULT '',\n  AdUrl TEXT DEFAULT '',\n  Text TEXT DEFAULT '',\n  LeadID TEXT DEFAULT '',\n  Result TEXT DEFAULT '',\n  ReceivedAt TEXT DEFAULT ''\n)",
+ "CREATE INDEX IF NOT EXISTS WaInbox_Received ON WaInbox(ReceivedAt)"
 ];

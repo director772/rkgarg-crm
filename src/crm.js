@@ -3,6 +3,7 @@
 // so the existing screens work unchanged.
 import { all, first, stmt, insertStmt, updateStmt, guardStmt, auditStmt, isGuardFailure, isUniqueFailure } from './db.js';
 import { activeTeam, requireOwner } from './auth.js';
+import { getMyTarget } from './analysis.js';
 import { stateOf } from './states.js';
 import {
   fail, uuid, iso, fmtDate, fmtDateTime, dayKey, text, normalizeMobile, isValidMobile,
@@ -187,7 +188,9 @@ export async function getBootstrapData(env, s) {
 export async function getMyQueueSummary(env, s) {
   const r = new Run(env), now = new Date();
   const c = callsToday(await r.todayCallRows(now), await r.userRows(), now);
-  return addNewOldSplit(env.DB, s, c, now, summary(s, await r.leads(), c, now));
+  const [sm, target] = await Promise.all([addNewOldSplit(env.DB, s, c, now, summary(s, await r.leads(), c, now)), getMyTarget(env.DB, s)]);
+  sm.target = target;
+  return sm;
 }
 export async function getNextLead(env, s) {
   if (!s.teamMemberName) fail('This login is not linked to a CRM team member. Use the Owner Dashboard.');
@@ -198,7 +201,9 @@ export async function getMyCallsData(env, s) {
   const [leads, logs, users] = await Promise.all([r.leads(), r.todayCallRows(now), r.userRows()]);
   const list = await myQueue(env.DB, s, leads, now);
   const c = callsToday(logs, users, now);
-  return { summary: await addNewOldSplit(env.DB, s, c, now, summary(s, leads, c, now)), lead: list[0] || null, queue: list.slice(0, 8), serverMs: Date.now() - started };
+  const [sm, target] = await Promise.all([addNewOldSplit(env.DB, s, c, now, summary(s, leads, c, now)), getMyTarget(env.DB, s)]);
+  sm.target = target; // roz ka call target (owner Team tab se rakhta hai) — 1 chhoti row
+  return { summary: sm, lead: list[0] || null, queue: list.slice(0, 8), serverMs: Date.now() - started };
 }
 
 async function ownerDashboard(env, s, searchQuery, allRows, r = new Run(env)) {
@@ -666,7 +671,7 @@ export async function getMisLists(env, s, fromDate, toDate) {
 }
 
 const FUNNEL_INT = ['Interested', 'Catalogue Sent', 'Price Poocha', 'Visit Scheduled', 'Shop Visit Done', 'Product Purchased'];
-function funnelLevel(l, v) {
+export function funnelLevel(l, v) {
   const d = l.Disposition || ''; let lvl = 0;
   if (l.LastCallAt || v) lvl = 1;
   if (lvl >= 1 && ((d && d !== 'Not Picked') || v)) lvl = 2;
