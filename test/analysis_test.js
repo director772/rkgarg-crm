@@ -90,5 +90,18 @@ check(my.summary.target === 80, 'CRM ki My Calls mein uska target aata hai');
 const q0 = env.DB.queries; await api('getOwnerAnalysis', owner, w7, today, 'Dimpy', true); const used = env.DB.queries - q0;
 check(used <= 6, 'doosri baar (60 sec ke andar) database lagbhag nahi padha: ' + used + ' query (login check)');
 
+// Asli data jaisi gandi entries: product "....", city "..", city me state ("Up"), call karte-karte bana lead
+await sync({ op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'CreatedBy', 'RowVersion'], rows: [
+  ['F', 'Faiz', '9810000006', '..', 'Meta Ad', '....', 'Neha', 'interested', 'Interested', 8, iso(now - 3600000), 'Call', iso(now + D), '', iso(now - 7200000), 'neha', 1],
+  ['G', 'Gopal', '9810000007', 'Up', 'Meta Ad', 'Jeans', 'Neha', 'interested', 'Interested', 8, iso(now - 600000), 'Call', iso(now + D), '', iso(now - 600000), 'neha', 1]] });
+await sync({ op: 'append', table: 'CallLog', headers: ['ID', 'LeadID', 'CallDate', 'Response', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedBy', 'CreatedAt', 'CRM'], rows: [
+  ['c5', 'F', iso(now - 3600000), 'Interested', 'Call', '', '', 'neha', '', 'Neha'], ['c6', 'G', iso(now - 600000 + 30000), 'Interested', 'Call', '', '', 'neha', '', 'Neha']] });
+const J = await api('getOwnerAnalysis', owner, w7, today, '', false, true);
+check(!J.products.some(p => /^\.+$/.test(p.label)) && J.products.find(p => p.key === '').n >= 2, '"...." product = (likha nahi), alag line nahi');
+check(!J.cities.some(c => /^\.+$/.test(c.label)) && J.cities.some(c => c.key === 'state:Uttar Pradesh' && /sirf state likha/.test(c.label)), 'city ".." khaali, city "Up" = Uttar Pradesh (sirf state likha)');
+check(J.firstOnCall === 1 && J.firstTotal === 5, 'call karte-karte bana lead (G) pehli call ke hisaab me nahi gina');
+const cl = await api('getAnalysisList', owner, 'city', 'state:Uttar Pradesh|n', '', '', '', false);
+check(cl.total === 1 && cl.rows[0].id === 'G', 'sirf-state wali city ki list khulti hai');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

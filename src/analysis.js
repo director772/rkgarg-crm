@@ -21,6 +21,8 @@ const OPEN_H = 10, CLOSE_H = 19;          // office 10 AM – 7 PM
 const CACHE_MS = 60000;
 const toMs = v => { if (v === '' || v == null) return NaN; const t = Date.parse(v); return t; };
 const ok = t => Number.isFinite(t);
+/** Koi akshar ya number hai tabhi likha hua maano ("...." = khaali). */
+const meaningful = v => { const s = String(v || '').replace(/\s+/g, ' ').trim(); return /[\p{L}\p{N}]/u.test(s) ? s : ''; };
 
 /* ---------------- Ek baar padhna (60 sec yaad) ---------------- */
 let CORE = null; // { at, p }
@@ -30,8 +32,8 @@ async function readCore(db) {
   // Call lines: pichhle 13 mahine (trend 12 mahine + is mahine). Isse purani call nahi padhte.
   const since = new Date(Date.UTC(new Date(now + IST).getUTCFullYear(), new Date(now + IST).getUTCMonth() - 12, 1) - IST).toISOString();
   const [leads, calls, visits, team] = await Promise.all([
-    all(db, 'SELECT ID, Name, Mobile, CRM, Source, Product, City, State, Pincode, Disposition, Status, LastCallAt, NextFollowupAt, CreatedAt, Note FROM Leads'),
-    all(db, 'SELECT LeadID, CallDate, Response, CRM FROM CallLog WHERE CallDate >= ?', since),
+    all(db, 'SELECT ID, Name, Mobile, CRM, Source, Product, City, State, Pincode, Disposition, Status, LastCallAt, NextFollowupAt, CreatedAt, CreatedBy, Note FROM Leads'),
+    all(db, 'SELECT LeadID, CallDate, Response, CRM, CreatedBy FROM CallLog WHERE CallDate >= ?', since),
     all(db, 'SELECT LeadID, CRM, Status, ActualAt, UpdatedAt FROM Visits'),
     activeTeam(db)
   ]);
@@ -48,7 +50,7 @@ async function readCore(db) {
   const cl = [];
   calls.forEach(c => {
     const t = toMs(c.CallDate); if (!ok(t)) return;
-    const x = { lead: String(c.LeadID || ''), t, dk: dayKey(t), resp: String(c.Response || ''), crm: String(c.CRM || '').trim() || '(khaali)' };
+    const x = { lead: String(c.LeadID || ''), t, dk: dayKey(t), resp: String(c.Response || ''), crm: String(c.CRM || '').trim() || '(khaali)', by: String(c.CreatedBy || '').trim() };
     cl.push(x);
     const f = byLead.get(x.lead); if (!f || t < f.t) byLead.set(x.lead, x);
   });
@@ -56,14 +58,20 @@ async function readCore(db) {
   const recs = leads.filter(l => l.ID).map(l => {
     const id = String(l.ID), created = toMs(l.CreatedAt), next = toMs(l.NextFollowupAt), last = toMs(l.LastCallAt);
     const status = String(l.Status || ''), closed = status === 'closed';
-    const pRaw = String(l.Product || '').replace(/\s+/g, ' ').trim(), pKey = pRaw.toLowerCase();
+    // Sirf ". .." jaisa likha (koi akshar / number nahi) = khaali maana
+    const pRaw = meaningful(l.Product), pKey = pRaw.toLowerCase();
     if (pKey && !prodLabel.has(pKey)) prodLabel.set(pKey, pRaw.slice(0, 40));
-    const cRaw = String(l.City || '').replace(/\s+/g, ' ').trim();
+    const cRaw = meaningful(l.City), st = l.State || stateOf(l.City) || '';
+    // City ki jagah state likha ("Bihar", "Up") → shehar nahi, "sirf state likha"
+    const onlyState = !!cRaw && !!st && (cRaw.toLowerCase() === st.toLowerCase() || cRaw.replace(/[^a-z]/gi, '').length <= 3);
     const fc = byLead.get(id);
+    // Lead CRM ne call karte-karte banaya (pehli call 2 min ke andar, usi bande ne) — "pehli call kitni der" mein nahi ginte
+    const onCall = !!fc && ok(created) && Math.abs(fc.t - created) <= 2 * MIN && !!fc.by && fc.by === String(l.CreatedBy || '').trim();
     return {
       id, name: l.Name || '', mobile: l.Mobile || '', note: l.Note || '', disp: l.Disposition || '', crm: String(l.CRM || '').trim() || '(khaali)',
-      src: String(l.Source || '').trim() || '(likha nahi)', prod: pKey || '', city: cRaw.toLowerCase(), cityLabel: cRaw.replace(/\b\w/g, m => m.toUpperCase()),
-      state: l.State || stateOf(l.City) || '', pin: String(l.Pincode || '').trim(),
+      src: String(l.Source || '').trim() || '(likha nahi)', prod: pKey || '',
+      city: onlyState ? 'state:' + st : cRaw.toLowerCase(), cityLabel: onlyState ? st + ' (sirf state likha)' : cRaw.replace(/\b\w/g, m => m.toUpperCase()),
+      state: st, pin: String(l.Pincode || '').trim(), onCall,
       created, cdk: ok(created) ? dayKey(created) : '', last, next, closed,
       pool: !closed && !ok(last) && !ok(next),
       lvl: funnelLevel({ Disposition: l.Disposition, LastCallAt: l.LastCallAt }, vMax.get(id) || 0),
@@ -98,7 +106,7 @@ function officeStart(t) {
 }
 const FIRST_B = ['1 ghante ke andar', '1 – 4 ghante', 'Usi din (4 ghante se zyada)', 'Agle din', '2 – 3 din baad', '3 din se zyada', 'Abhi tak call nahi hui'];
 function firstBucket(r, nowMs) {
-  if (!ok(r.created)) return -1;
+  if (!ok(r.created) || r.onCall) return -1;
   if (!ok(r.firstAt) || r.firstAt < r.created - 5 * MIN) {
     // Call nahi hui (ya data purana — call lead banne se pehle ki)
     return ok(r.firstAt) ? -1 : (r.closed ? -1 : 6);
@@ -111,7 +119,7 @@ function firstBucket(r, nowMs) {
   const days = Math.round((Date.parse(d1 + 'T00:00:00Z') - Date.parse(d0 + 'T00:00:00Z')) / DAY);
   return days <= 1 ? 3 : days <= 3 ? 4 : 5;
 }
-const firstMinutes = r => ok(r.created) && ok(r.firstAt) && r.firstAt >= r.created - 5 * MIN ? Math.max(0, (r.firstAt - officeStart(r.created)) / MIN) : null;
+const firstMinutes = r => !r.onCall && ok(r.created) && ok(r.firstAt) && r.firstAt >= r.created - 5 * MIN ? Math.max(0, (r.firstAt - officeStart(r.created)) / MIN) : null;
 const AGE_B = ['1 din tak', '2 – 3 din', '4 – 7 din', '8 – 15 din', '16 – 30 din', '30 din se zyada'];
 function ageBucket(r, nowMs) {
   if (r.closed || !ok(r.next) || r.next > nowMs) return -1;
@@ -200,7 +208,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   // 5) Late kitna purana + 6) Pehli call kitni der mein
   const aging = AGE_B.map((label, i) => ({ i, label, n: 0, byCrm: {} }));
   L.forEach(r => { const b = ageBucket(r, nowMs); if (b < 0) return; aging[b].n++; aging[b].byCrm[r.crm] = (aging[b].byCrm[r.crm] || 0) + 1; });
-  const fc = L.filter(r => R.inR(r.cdk)); // pehli call: is range mein bane lead
+  const fc = L.filter(r => R.inR(r.cdk) && !r.onCall); // pehli call: is range mein bane lead (call pe bane lead chhod ke)
   const first = FIRST_B.map((label, i) => ({ i, label, n: 0 }));
   fc.forEach(r => { const b = firstBucket(r, nowMs); if (b >= 0) first[b].n++; });
   const fMins = fc.map(firstMinutes).filter(x => x != null);
@@ -208,7 +216,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   return {
     asOf: fmtDateTime(new Date(C.at)), from: R.from, to: R.to, crm, cohortInRange: !!cohortInRange,
     kpi, trend, compare: { cur, prev, movers }, sources, products, cities, pincodes, pinCount, cohortTotal: coh.length, states,
-    aging, first, firstMedian: median(fMins), firstTotal: fc.length
+    aging, first, firstMedian: median(fMins), firstTotal: fc.length, firstOnCall: L.filter(r => R.inR(r.cdk) && r.onCall).length
   };
 }
 
