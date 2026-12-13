@@ -744,7 +744,7 @@ export async function getLiveToday(env, s, day, withFunnel) {
   const [a, b] = dayRangeUtc(day, day);
   const [rows, nl, team] = await Promise.all([
     all(db, 'SELECT LeadID, CallDate, Response, CRM, CreatedBy, Note FROM CallLog WHERE CallDate >= ? AND CallDate < ? ORDER BY CallDate', a, b),
-    all(db, 'SELECT ID, Name, Mobile, CRM, Source, CreatedAt FROM Leads WHERE CreatedAt >= ? AND CreatedAt < ?', a, b),
+    all(db, 'SELECT ID, Name, Mobile, CRM, Source, CreatedAt, CreatedBy FROM Leads WHERE CreatedAt >= ? AND CreatedAt < ?', a, b),
     activeTeam(db)
   ]);
   const calls = rows.map(r => ({ t: toIso(r.CallDate) || r.CallDate, crm: r.CRM || r.CreatedBy || '', lead: String(r.LeadID || ''), resp: r.Response || '', note: r.Note || '' }));
@@ -761,7 +761,7 @@ export async function getLiveToday(env, s, day, withFunnel) {
     fc.forEach(r => { firstCall[String(r.LeadID)] = toIso(r.f) || r.f; });
   }
   calls.forEach(c => { c.fresh = !!firstCall[c.lead] && firstCall[c.lead] === c.t; });
-  const newLeads = nl.map(l => ({ t: toIso(l.CreatedAt) || l.CreatedAt, id: String(l.ID), name: l.Name || '', mobile: l.Mobile || '', crm: l.CRM || '', source: l.Source || '' }));
+  const newLeads = nl.map(l => ({ t: toIso(l.CreatedAt) || l.CreatedAt, id: String(l.ID), name: l.Name || '', mobile: l.Mobile || '', crm: l.CRM || '', source: l.Source || '', by: l.CreatedBy || '' }));
   const nowIso = now.toISOString();
   const [vis, od] = await Promise.all([
     all(db, "SELECT LeadID, CRM, Status, ActualAt, UpdatedAt FROM Visits WHERE (ActualAt >= ? AND ActualAt < ?) OR (Status='Converted' AND UpdatedAt >= ? AND UpdatedAt < ?)", a, b, a, b),

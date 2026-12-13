@@ -3,6 +3,7 @@ export const SCHEMA_STATEMENTS = [
  "CREATE TABLE IF NOT EXISTS Leads (\n  ID TEXT PRIMARY KEY,\n  Name TEXT DEFAULT '',\n  Mobile TEXT NOT NULL,\n  City TEXT DEFAULT '',\n  Source TEXT DEFAULT '',\n  Product TEXT DEFAULT '',\n  CRM TEXT DEFAULT '',\n  Status TEXT DEFAULT '',\n  Disposition TEXT DEFAULT '',\n  Score INTEGER DEFAULT 0,\n  LastCallAt TEXT DEFAULT '',\n  NextActionType TEXT DEFAULT '',\n  NextFollowupAt TEXT DEFAULT '',\n  Note TEXT DEFAULT '',\n  CreatedAt TEXT DEFAULT '',\n  CreatedBy TEXT DEFAULT '',\n  LastUpdatedAt TEXT DEFAULT '',\n  LastUpdatedBy TEXT DEFAULT '',\n  RowVersion INTEGER DEFAULT 1,\n  LastReq TEXT DEFAULT '',\n  Pincode TEXT DEFAULT '',\n  State TEXT DEFAULT ''\n)",
  "CREATE UNIQUE INDEX IF NOT EXISTS Leads_Mobile ON Leads(Mobile)",
  "CREATE INDEX IF NOT EXISTS Leads_CRM ON Leads(CRM)",
+  "CREATE INDEX IF NOT EXISTS Leads_CreatedAt ON Leads(CreatedAt)",
  "CREATE TABLE IF NOT EXISTS CallLog (\n  ID TEXT PRIMARY KEY,\n  LeadID TEXT DEFAULT '',\n  CallDate TEXT DEFAULT '',\n  Response TEXT DEFAULT '',\n  NextActionType TEXT DEFAULT '',\n  NextFollowupAt TEXT DEFAULT '',\n  Note TEXT DEFAULT '',\n  CreatedBy TEXT DEFAULT '',\n  CreatedAt TEXT DEFAULT '',\n  CRM TEXT DEFAULT '',\n  UpdatedAt TEXT DEFAULT '',\n  UpdatedBy TEXT DEFAULT ''\n)",
  "CREATE INDEX IF NOT EXISTS CallLog_LeadID ON CallLog(LeadID)",
  "CREATE INDEX IF NOT EXISTS CallLog_CallDate ON CallLog(CallDate)",
