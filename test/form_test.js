@@ -1,0 +1,56 @@
+// Meta Lead Form (Google Sheet) → CRM test — local SQLite copy of D1.
+import { D1Shim } from './d1shim.js';
+import { handle } from '../src/api.js';
+import { sha256Hex } from '../src/util.js';
+import { indianMobile, productOf, crmFromCampaign } from '../src/formleads.js';
+
+const KEY = 'form-test-key-1234567890';
+const env = { DB: new D1Shim(new URL('../schema.sql', import.meta.url).pathname), SYNC_KEY: 'test-sync-key-1234567890', LEAD_FORM_KEY: KEY };
+let ok = 0, bad = 0;
+const check = (c, m) => { if (c) { ok++; console.log('ok -', m); } else { bad++; console.log('FAIL -', m); } };
+const call = async (name, body) => (await handle(new Request('https://x/api/' + name, { method: 'POST', body: JSON.stringify(body) }), env, name)).json();
+const send = async (leads, key = KEY) => { const r = await handle(new Request('https://x/api/form-leads?key=' + encodeURIComponent(key), { method: 'POST', body: JSON.stringify({ leads }) }), env, 'form-leads'); return { status: r.status, data: await r.json() }; };
+const lead = m => env.DB.db.prepare('SELECT * FROM Leads WHERE Mobile=?').get(m);
+const count = () => env.DB.db.prepare('SELECT COUNT(*) AS n FROM Leads').get().n;
+const row = (id, phone, extra) => Object.assign({ id, created_time: new Date(Date.now() - 3600000).toISOString().replace('Z', '+00:00'), full_name: 'Test ' + id, phone, city: 'Jaipur',
+  company_name: 'Raj Fashion', email: 'a@b.com', product: 'denim_jeans|cotton_trousers', pieces: '100–500_pieces', ad_name: 'VID AD 1', campaign_name: 'FORMS FOR KHUSHI', form_name: '11 DECEMBER 2026 RK GARG', platform: 'ig' }, extra || {});
+
+// chhote kaam
+check(indianMobile('p:+918174891163') === '8174891163' && indianMobile('p:+16465550000') === '' && indianMobile('08174891163') === '8174891163' && indianMobile('p:+916306415182*7991580442') === '6306415182', 'number saaf (+91, 0, videshi)');
+check(productOf('denim_jeans|cotton_trousers|formal_trousers') === 'Jeans + Cotton Trouser + Formal Trouser', 'product naam');
+check(crmFromCampaign('FORMS FOR KHUSHI', ['Ananya', 'Khushi']) === 'Khushi' && crmFromCampaign('FORMS 11.12', ['Khushi']) === '' && crmFromCampaign('Khushiyan sale', ['Khushi']) === '', 'campaign se CRM (poora shabd)');
+
+// setup
+const salt = 's1';
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Team', headers: ['Name', 'Active'], rows: [['Khushi', true], ['Ananya', true]] });
+const old = new Date(Date.now() - 30 * 86400000).toISOString(), recent = new Date(Date.now() - 2 * 3600000).toISOString();
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'RowVersion'],
+  rows: [['OLD1', 'Purana', '9810000009', 'Agra', 'Meta Ad', 'Jeans', 'Ananya', 'closed', 'No Requirement', 8, old, 'Close Lead', '', 'mana kiya', old, 2],
+         ['MAN1', 'Haath se daala', '9810000008', '....', 'Meta Ad', '...', 'Khushi', 'callback', 'Call Later', 8, recent, 'Call', new Date(Date.now() + 86400000).toISOString(), 'kal call', recent, 2]] });
+
+// security
+check((await send([row('l:1', 'p:+919811111111')], 'galat-key-galat-key-xx')).status === 403, 'galat key → 403');
+const noKey = { ...env }; delete noKey.LEAD_FORM_KEY;
+check((await handle(new Request('https://x/api/form-leads?key=' + KEY, { method: 'POST', body: '{}' }), noKey, 'form-leads')).status === 500, 'LEAD_FORM_KEY na ho to band');
+
+const n0 = count();
+const r1 = await send([row('l:1', 'p:+919811111111'), row('l:2', 'p:+919811111112', { campaign_name: 'FORMS 11.12' }), row('l:3', 'p:+16465550000'),
+  row('l:4', 'p:+919810000009'), row('l:5', 'p:+919810000008'), row('l:6', 'p:+919811111111')]);
+const R = Object.fromEntries(r1.data.results.map(x => [x.id, x]));
+check(r1.status === 200 && r1.data.ok, '200 ok');
+check(R['l:1'].result === 'new' && lead('9811111111').CRM === 'Khushi' && lead('9811111111').Source === 'Meta Ad' && lead('9811111111').Product === 'Jeans + Cotton Trouser' && lead('9811111111').City === 'Jaipur', 'naya lead: Khushi ka, product/shehar bhara');
+check(/Kitne piece: 100–500 piece/.test(lead('9811111111').Note) && /Instagram/.test(lead('9811111111').Note) && lead('9811111111').CreatedBy === 'Sheet: Meta Form', 'note me piece, platform; CreatedBy Sheet');
+check(Math.abs(Date.parse(lead('9811111111').CreatedAt) - (Date.now() - 3600000)) < 5000, 'CreatedAt = form ka time');
+check(R['l:2'].result === 'new' && lead('9811111112').CRM === '', 'campaign me naam nahi → pool');
+check(R['l:3'].result === 'skip' && !lead('6465550000'), 'videshi number chhoda');
+check(R['l:4'].result === 'again' && lead('9810000009').Status === 'callback' && /Meta form se dobara aaya/.test(lead('9810000009').Note) && lead('9810000009').CRM === 'Ananya', 'purana band customer → dobara khula, wahi CRM');
+const m = lead('9810000008');
+check(R['l:5'].result === 'filled' && m.Product === 'Jeans + Cotton Trouser' && m.City === 'Jaipur' && m.Status === 'callback' && Date.parse(m.NextFollowupAt) > Date.now() + 3600000, 'CRM ne haath se daala tha → sirf khaali bhara, follow-up nahi chheda');
+check(R['l:6'].result === 'again' || R['l:6'].result === 'filled', 'same number doosri line → naya nahi (' + R['l:6'].result + ')');
+check(count() === n0 + 2, 'sirf 2 naye lead bane (duplicate nahi): ' + (count() - n0));
+const r2 = await send([row('l:1', 'p:+919811111111'), row('l:4', 'p:+919810000009')]);
+check(r2.data.results.every(x => x.result === 'done') && count() === n0 + 2, 'Sheet dobara bheje → "pehle hi aa chuka", kuch nahi bana');
+check(env.DB.db.prepare("SELECT COUNT(*) AS n FROM SyncLog WHERE Tab='Leads'").get().n >= 4, 'backup Sheet ke liye SyncLog me gaya');
+
+console.log(`\n${ok} passed, ${bad} failed`);
+if (bad) process.exit(1);

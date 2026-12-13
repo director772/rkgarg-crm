@@ -6,6 +6,7 @@ import * as legacy from './legacy.js';
 import * as analysis from './analysis.js';
 import { syncApi } from './sync.js';
 import { handleWebhook } from './whatsapp.js';
+import { handleFormLeads } from './formleads.js';
 import { UserError } from './util.js';
 import { SCHEMA_STATEMENTS } from './schema.js';
 
@@ -87,6 +88,12 @@ export async function handle(request, env, name) {
     if (!env.DB) return json({ ok: false, error: 'Database is not connected.' }, 500);
     try { await ensureSchema(env.DB); } catch (e) { console.error('schema', e); return json({ ok: false, error: 'Server error.' }, 500); }
     return handleWebhook(request, env);
+  }
+  // Meta Lead Form wali Google Sheet (Apps Script) yahan nayi lines bhejti hai.
+  if (name === 'form-leads') {
+    if (!env.DB) return json({ ok: false, error: 'Database is not connected.' }, 500);
+    try { await ensureSchema(env.DB); } catch (e) { console.error('schema', e); return json({ ok: false, error: 'Server error.' }, 500); }
+    return handleFormLeads(request, env);
   }
   if (request.method !== 'POST') return json({ ok: false, error: 'Use POST.' }, 405);
   if (!env.DB) return json({ ok: false, error: 'Database is not connected. In Cloudflare: Settings > Bindings > add D1 database as DB.' }, 500);

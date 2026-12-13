@@ -259,3 +259,16 @@ CREATE TABLE IF NOT EXISTS WaInbox (
   ReceivedAt TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS WaInbox_Received ON WaInbox(ReceivedAt);
+
+-- Meta Lead Form (Google Sheet) se aaye lead — ek Meta lead id ek hi baar
+CREATE TABLE IF NOT EXISTS FormInbox (
+  LeadgenID TEXT PRIMARY KEY,
+  Mobile TEXT DEFAULT '',
+  Name TEXT DEFAULT '',
+  Form TEXT DEFAULT '',
+  Ad TEXT DEFAULT '',
+  LeadID TEXT DEFAULT '',
+  Result TEXT DEFAULT '',
+  FormTime TEXT DEFAULT '',
+  ReceivedAt TEXT DEFAULT ''
+);

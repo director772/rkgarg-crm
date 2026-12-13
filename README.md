@@ -131,3 +131,18 @@ npm test                         # API + WhatsApp ad leads, on local SQLite
 node test/browser_test.js        # real index.html in a simulated browser
 node test/sync_test.mjs          # Apps Script sync file against a local server
 ```
+
+## Meta Lead Form wali Google Sheet → CRM (apne aap)
+
+Meta Instant Form ke lead ek Google Sheet (RK GARG LEADS) me aate hai. Us Sheet me `apps-script/LeadSheetToCRM.gs` lagta hai,
+jo har 1 minute me sirf nayi lines `POST /api/form-leads?key=<LEAD_FORM_KEY>` pe bhejta hai (code: `src/formleads.js`).
+
+- Meta lead id (`l:…`) ek hi baar judti hai (`FormInbox` table) — Sheet dobara bheje to bhi duplicate nahi.
+- Mobile CRM me nahi → naya lead (Source "Meta Ad", product / shehar / kitne piece bhar ke). Campaign ke naam me CRM ka naam
+  (jaise "FORMS FOR KHUSHI") → usi CRM ka; warna pool.
+- Mobile pehle se hai → naya lead nahi. CRM ne wahi lead haath se daala tha (1 din ke andar) → sirf khaali product/shehar + note.
+  Purana customer dobara aaya → note + uske CRM ki aaj ki list (band ho to dobara khulta hai).
+- Videshi / galat number → chhoda.
+- Sheet me "CRM me gaya?" column me har line ka nateeja likha jaata hai.
+
+Setup: Cloudflare me Secret `LEAD_FORM_KEY` (16+ akshar) → Sheet me script paste → menu CRM → "CRM se jodo" → key daalo.
