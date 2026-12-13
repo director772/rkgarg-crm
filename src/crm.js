@@ -100,9 +100,16 @@ const visibleTo = (s, l) => s.role === 'Owner' || (!!s.teamMemberName && (l.crm 
 const HOLD_MS = 15 * 60000, HOLD_RENEW_MS = 10 * 60000, HOLD_COUNT = 3;
 const takenMessage = crm => 'Ye customer ab ' + (crm || 'kisi aur CRM') + ' ke paas hai (unhone pehle call kar li ya owner ne badla). Aapki entry save nahi hui.';
 
+// Alag list: jinka aakhri jawab "Interested" ya "Catalogue Sent" hai (band customer nahi) — CRM ko baar baar dhoondna na pade.
+const RESP_LIST = { intr: 'Interested', cat: 'Catalogue Sent' };
+const respList = l => l.status === 'closed' ? '' : l.disposition === RESP_LIST.intr ? 'intr' : l.disposition === RESP_LIST.cat ? 'cat' : '';
 function summary(s, leads, calls, now) {
-  const out = { done: s.role === 'Owner' ? calls.total : (calls.byCrm[s.teamMemberName] || 0), doneCalls: s.role === 'Owner' ? (calls.entries || 0) : ((calls.entriesByCrm || {})[s.teamMemberName] || 0), fresh: 0, due: 0, overdue: 0, upcoming: 0, unscheduled: 0 };
-  leads.forEach(l => { if (!visibleTo(s, l)) return; const b = bucket(l, now); if (b) out[b]++; });
+  const out = { done: s.role === 'Owner' ? calls.total : (calls.byCrm[s.teamMemberName] || 0), doneCalls: s.role === 'Owner' ? (calls.entries || 0) : ((calls.entriesByCrm || {})[s.teamMemberName] || 0), fresh: 0, due: 0, overdue: 0, upcoming: 0, unscheduled: 0,
+    intr: 0, cat: 0, intrDue: 0, catDue: 0 };
+  leads.forEach(l => {
+    if (!visibleTo(s, l)) return; const b = bucket(l, now); if (b) out[b]++;
+    const k = respList(l); if (k) { out[k]++; if (b === 'overdue') out[k + 'Due']++; }
+  });
   return out;
 }
 
@@ -263,7 +270,8 @@ export async function searchCustomers(env, s, query) {
 export async function resetCaches(env, s) { requireOwner(s); return 'Caches cleared'; }
 
 export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
-  const labels = { done: 'Customers called today', fresh: 'First call pending', due: 'Later today', overdue: 'Overdue / due now', upcoming: 'After today', unscheduled: 'Follow-up missing' };
+  const labels = { done: 'Customers called today', fresh: 'First call pending', due: 'Later today', overdue: 'Overdue / due now', upcoming: 'After today', unscheduled: 'Follow-up missing',
+    intr: 'Interested customers', cat: 'Catalogue bheja' };
   if (typeof bucketName !== 'string' || !Object.prototype.hasOwnProperty.call(labels, bucketName)) fail('Select a valid queue card.');
   offset = offset == null ? 0 : Number(offset); limit = limit == null ? 25 : Number(limit);
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail('Invalid page. Refresh the list and retry.');
@@ -282,6 +290,8 @@ export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
       }
       return Object.assign({}, lead, { canAccess: true });
     });
+  } else if (bucketName === 'intr' || bucketName === 'cat') {
+    items = leads.filter(l => visibleTo(s, l) && respList(l) === bucketName).map(l => Object.assign({}, l, { canAccess: true }));
   } else {
     items = leads.filter(l => visibleTo(s, l) && bucket(l, now) === bucketName).map(l => Object.assign({}, l, { canAccess: true }));
   }
@@ -289,7 +299,9 @@ export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
     if (a.canAccess !== b.canAccess) return a.canAccess ? -1 : 1;
     let d = 0;
     // Overdue: sabse nayi date upar, sabse purani neeche. Baaki: jo pehle aana hai wo upar.
-    if (bucketName === 'overdue') d = new Date(b.nextFollowupAt).getTime() - new Date(a.nextFollowupAt).getTime();
+    // Interested / Catalogue: jiska follow-up sabse pehle (late wale sabse upar), bina date wale neeche
+    if (bucketName === 'intr' || bucketName === 'cat') d = (Date.parse(a.nextFollowupAt) || 8.64e15) - (Date.parse(b.nextFollowupAt) || 8.64e15);
+    else if (bucketName === 'overdue') d = new Date(b.nextFollowupAt).getTime() - new Date(a.nextFollowupAt).getTime();
     else if (['due', 'upcoming'].includes(bucketName)) d = new Date(a.nextFollowupAt).getTime() - new Date(b.nextFollowupAt).getTime();
     else if (bucketName === 'done') d = (Date.parse(b.lastCallAt) || 0) - (Date.parse(a.lastCallAt) || 0);
     else d = (Number(b.score) || 0) - (Number(a.score) || 0);

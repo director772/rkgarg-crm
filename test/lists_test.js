@@ -1,0 +1,31 @@
+// CRM ki alag list: Interested / Catalogue bheja
+import { D1Shim } from './d1shim.js';
+import { handle } from '../src/api.js';
+import { sha256Hex } from '../src/util.js';
+const env = { DB: new D1Shim(new URL('../schema.sql', import.meta.url).pathname), SYNC_KEY: 'test-sync-key-1234567890' };
+let ok = 0, bad = 0;
+const check = (c, m) => { if (c) { ok++; console.log('ok -', m); } else { bad++; console.log('FAIL -', m); } };
+const call = async (name, body) => (await handle(new Request('https://x/api/' + name, { method: 'POST', body: JSON.stringify(body) }), env, name)).json();
+const sync = b => call('sync', Object.assign({ key: env.SYNC_KEY }, b));
+const H = await sha256Hex('pass1234', 's');
+await sync({ op: 'append', table: 'Users', headers: ['Username', 'PasswordHash', 'Salt', 'DisplayName', 'Role', 'TeamMemberName', 'Active'], rows: [['khushi', H, 's', 'Khushi', 'CRM', 'Khushi', true], ['ananya', H, 's', 'Ananya', 'CRM', 'Ananya', true]] });
+await sync({ op: 'append', table: 'Team', headers: ['Name', 'Active'], rows: [['Khushi', true], ['Ananya', true]] });
+const t = h => new Date(Date.now() + h * 3600000).toISOString(), past = t(-48);
+await sync({ op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'CRM', 'Status', 'Disposition', 'LastCallAt', 'NextFollowupAt', 'CreatedAt', 'RowVersion'], rows: [
+  ['A', 'Int late', '9810000001', 'Khushi', 'interested', 'Interested', past, t(-2), past, 1],
+  ['B', 'Int kal', '9810000002', 'Khushi', 'interested', 'Interested', past, t(26), past, 1],
+  ['C', 'Cat', '9810000003', 'Khushi', 'callback', 'Catalogue Sent', past, t(5), past, 1],
+  ['D', 'Int band', '9810000004', 'Khushi', 'closed', 'Interested', past, '', past, 1],
+  ['E', 'Ananya int', '9810000005', 'Ananya', 'interested', 'Interested', past, t(3), past, 1],
+  ['F', 'Call later', '9810000006', 'Khushi', 'callback', 'Call Later', past, t(3), past, 1]] });
+const tok = (await call('login', { args: ['khushi', 'pass1234'] })).result.token;
+const sm = (await call('getMyQueueSummary', { token: tok, args: [] })).result;
+check(sm.intr === 2 && sm.cat === 1 && sm.intrDue === 1 && sm.catDue === 0, 'Khushi: 2 interested (1 late), 1 catalogue; band aur Ananya ka nahi: ' + JSON.stringify([sm.intr, sm.cat, sm.intrDue]));
+const li = (await call('getMyQueueDetails', { token: tok, args: ['intr', 0, 25] })).result;
+check(li.total === 2 && li.items[0].id === 'A' && li.items[1].id === 'B', 'Interested list: late wala upar');
+const lc = (await call('getMyQueueDetails', { token: tok, args: ['cat', 0, 25] })).result;
+check(lc.total === 1 && lc.items[0].id === 'C', 'Catalogue list');
+const badB = await call('getMyQueueDetails', { token: tok, args: ['xyz', 0, 25] });
+check(!badB.ok, 'galat list naam → mana');
+console.log(`\n${ok} passed, ${bad} failed`);
+if (bad) process.exit(1);
