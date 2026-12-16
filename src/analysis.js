@@ -292,10 +292,20 @@ function bikriSetOf(C, R, crm, intr) {
   C.visits.forEach(v => { if ((!crm || v.crm === crm) && v.soldDk && (!R.from || v.soldDk >= R.from)) sold.add(v.lead); });
   return new Set([...intr].filter(id => sold.has(id)));
 }
+// Visit pe aana: sirf un visits pe jinka nateeja CRM me likha hai — Aaya (Done/Converted) ya Cancel.
+// Date nikal gayi par update nahi hua = "pata nahi" (alag dikhta hai, % me nahi). Aaj ki khuli visit = din abhi baaki.
 function visitDueSets(C, R, crm, today) {
-  const due = new Set(), came = new Set();
-  C.visits.forEach(v => { if ((!crm || v.crm === crm) && R.inR(v.planDk) && v.planDk <= today) { due.add(v.lead); if (v.status === 'Done' || v.status === 'Converted') came.add(v.lead); } });
-  return { due, came };
+  const came = new Set(), notCame = new Set(), unknown = new Set(), todayOpen = new Set();
+  C.visits.forEach(v => {
+    if ((crm && v.crm !== crm) || !R.inR(v.planDk) || v.planDk > today) return;
+    if (v.status === 'Done' || v.status === 'Converted') came.add(v.lead);
+    else if (v.status === 'Cancelled') notCame.add(v.lead);
+    else if (v.planDk === today) todayOpen.add(v.lead);
+    else unknown.add(v.lead);
+  });
+  came.forEach(id => { notCame.delete(id); unknown.delete(id); todayOpen.delete(id); });
+  notCame.forEach(id => { unknown.delete(id); todayOpen.delete(id); });
+  return { came, notCame, unknown, todayOpen, due: new Set([...came, ...notCame]) };
 }
 // Har hissa ek % ya ginti, aur do had: isse achha = Achha, isse bura = Kamzor, beech me = Theek.
 // up = zyada achha (jaise bikri), down = kam achha (jaise late).
@@ -306,7 +316,7 @@ const HEALTH = [
     fix: 'Ad / catalogue sahi customer nahi la raha — ad ka maal aur rate dobara dekho.' },
   { key: 'visitTay', title: 'Visit tay karna', what: 'Interested customers me se kitno ki dukaan visit tay hui', dir: 'up', good: 25, bad: 12, unit: '%', list: 'visitTay',
     fix: 'Catalogue bhejte hi usi call me visit ka din aur time pakka karo.' },
-  { key: 'aaye', title: 'Visit pe aana', what: 'Jinki visit ki date aa chuki, unme se kitne sach me dukaan aaye', dir: 'up', good: 40, bad: 20, unit: '%', list: 'visitCame',
+  { key: 'aaye', title: 'Visit pe aana', what: 'Jin visits ka nateeja CRM ne likha (aaya / cancel), unme se kitne sach me dukaan aaye', dir: 'up', good: 40, bad: 20, unit: '%', list: 'visitCame',
     fix: 'Visit se ek din pehle aur usi subah yaad dilane ka call karo.' },
   { key: 'bikri', title: 'Bikri', what: 'In dino jo customer interested hue, unme se har 100 me kitno ne maal liya (ab tak)', dir: 'up', good: 5, bad: 2, unit: '', list: 'bikri',
     fix: 'Pehle visit ko pakka karo — dukaan aane wale hi maal lete hain.' },
@@ -335,7 +345,8 @@ export async function getHealthCard(env, s, from, to, crm, fresh) {
   put('interest', cs.intr.size, cs.baat.size);
   const tay = visitTaySet(C, R, crm, cs.intr), VD = visitDueSets(C, R, crm, today);
   put('visitTay', tay.size, cs.intr.size);
-  put('aaye', VD.came.size, VD.due.size);
+  put('aaye', VD.came.size, VD.due.size, { unknown: VD.unknown.size, todayOpen: VD.todayOpen.size, notCame: VD.notCame.size });
+  if (VD.unknown.size > VD.due.size && VD.due.size) Object.assign(val.aaye, { few: true, mostUnknown: true });
   // Bikri: ISI time ke interested customers me se kitno ne (ab tak) maal liya — dono ginti same customers ki.
   // 7 din se chhote time pe nahi naapte: interested hone ke baad maal lene me aam taur pe ~1 hafta lagta hai.
   const bikriSet = bikriSetOf(C, R, crm, cs.intr), span = R.from && R.to ? Math.round((Date.parse(R.to) - Date.parse(R.from)) / DAY) + 1 : 999;
