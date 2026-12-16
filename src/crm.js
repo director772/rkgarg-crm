@@ -372,7 +372,7 @@ export async function searchEverywhere(env, s, query) {
   out.sort((a, b) => b._t - a._t);
   out.forEach(x => delete x._t);
   const LIMIT = 2000;
-  return { query: raw, words, total: out.length, items: out.slice(0, LIMIT), more: out.length > LIMIT, canDownload: s.role === 'Owner', asOfDisplay: fmtDateTime(new Date()) };
+  return { query: raw, words, total: out.length, items: out.slice(0, LIMIT), more: out.length > LIMIT, canDownload: true, // CRM ko sirf apne (aur pool ke) customer hi milte hai, wahi download asOfDisplay: fmtDateTime(new Date()) };
 }
 export async function resetCaches(env, s) { requireOwner(s); return 'Caches cleared'; }
 
