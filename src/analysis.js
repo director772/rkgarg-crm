@@ -308,7 +308,8 @@ export async function getHealthCard(env, s, from, to, crm, fresh) {
   const vIn = C.visits.filter(v => !crm || v.crm === crm);
   const L = C.recs.filter(r => !crm || r.crm === crm);
   const val = {}, MINN = 10; // itne se kam customer = "data kam hai", rang nahi lagta
-  const put = (k, n, d, extra) => { val[k] = Object.assign({ n, d, v: d >= MINN ? pct(n, d) : null }, extra || {}); };
+  // Kam customer pe bhi % dikhao (grey), bas rang (Achha/Kamzor) tab lagao jab MINN+ customer ho
+  const put = (k, n, d, extra) => { val[k] = Object.assign({ n, d, v: d > 0 ? pct(n, d) : null, few: d > 0 && d < MINN }, extra || {}); };
   put('phone', cs.baat.size, cs.called.size);
   put('interest', cs.intr.size, cs.baat.size);
   const planned = new Set(vIn.filter(v => R.inR(v.planDk) && v.planDk <= today).map(v => v.lead));
@@ -330,15 +331,18 @@ export async function getHealthCard(env, s, from, to, crm, fresh) {
     if (c.dk < o.firstDk) o.firstDk = c.dk;
     let d = o.day.get(c.dk); if (!d) o.day.set(c.dk, d = new Set()); d.add(c.lead);
   });
+  const openMs = Date.parse(today + 'T10:00:00+05:30');
+  const todayFrac = Math.min(1, Math.max(0.15, (nowMs - openMs) / (9 * 3600000)));
   const crmRows = [...per.entries()].filter(([c]) => c !== '(khaali)' && (crm || C.team.includes(c))).map(([c, o]) => {
-    const workDays = [...days].filter(d => d >= o.firstDk).length || 1;
+    // Aaj ka din abhi chal raha ho to aaj ko poora din nahi, utna hi gino jitna office time (10–7) beet chuka
+    const workDays = [...days].filter(d => d >= o.firstDk).reduce((a, d) => a + (d === today ? todayFrac : 1), 0) || 1;
     const tot = [...o.day.values()].reduce((a, x) => a + x.size, 0);
     const avg = Math.round(tot / workDays), t = targetFor(target, c) || 60;
     return { crm: c, avg, target: t, ratio: Math.round(avg * 100 / t), days: workDays, callDays: o.day.size };
-  }).filter(r => r.callDays >= 3).sort((a, b) => a.ratio - b.ratio); // 1-2 din hi call kiya (naya / test) = gina nahi
-  val.calls = { v: crmRows.length ? crmRows[0].ratio : null, rows: crmRows, targetSet: !!(target.all || Object.keys(target.crm).length) };
+  }).filter(r => r.callDays >= Math.min(3, days.size)).sort((a, b) => a.ratio - b.ratio); // lambe time me 1-2 din hi call kiya (naya / test) = gina nahi; 1-2 din ke filter pe sab gine
+  val.calls = { v: crmRows.length ? crmRows[0].ratio : null, rows: crmRows, partToday: days.has(today) && todayFrac < 1, targetSet: !!(target.all || Object.keys(target.crm).length) };
 
-  const items = HEALTH.map(m => Object.assign({ key: m.key, title: m.title, what: m.what, dir: m.dir, good: m.good, bad: m.bad, unit: m.unit, list: m.list, fix: m.fix }, val[m.key], { grade: gradeOf(m, val[m.key].v) }));
+  const items = HEALTH.map(m => Object.assign({ key: m.key, title: m.title, what: m.what, dir: m.dir, good: m.good, bad: m.bad, unit: m.unit, list: m.list, fix: m.fix }, val[m.key], { grade: val[m.key].few ? 'na' : gradeOf(m, val[m.key].v) }));
   const graded = items.filter(i => i.grade !== 'na');
   const score = graded.length ? graded.reduce((a, i) => a + (i.grade === 'g' ? 2 : i.grade === 'm' ? 1 : 0), 0) / graded.length : null;
   const overall = score == null ? 'na' : score >= 1.5 ? 'g' : score >= 0.9 ? 'm' : 'b';

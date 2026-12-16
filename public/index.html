@@ -1786,7 +1786,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     ohShowList(gfLabel().toUpperCase(),title,meaning,()=>rpc('getAnalysisList',[key,arg,GF.from,GF.to,GF.crm,GF.coh]),'Customer list');}
 
   /* ---- Overall haal: har hissa Achha / Theek / Kamzor ---- */
-  const HL_W={g:'🟢 Achha',m:'🟡 Theek',b:'🔴 Kamzor',na:'⚪ Data kam'};
+  const HL_W={g:'🟢 Achha',m:'🟡 Theek',b:'🔴 Kamzor',na:'⚪ Abhi kam data'};
   const HL_BIG={g:'Overall: 🟢 ACHHA',m:'Overall: 🟡 THEEK (medium)',b:'Overall: 🔴 KAMZOR',na:'Overall: data kam hai'};
   const HL_SAY={g:'Kaam sahi chal raha hai. Jo peela / lal hai, bas use theek karo.',m:'Kuch cheezein achhi hain, par kai jagah kami hai — neeche "Sabse pehle ye theek karo" dekho.',b:'Mehnat ho rahi hai par bikri me nahi badal rahi. Neeche wali 3 cheezein pehle theek karo.',na:'In dino me itne customer nahi hain ki sahi nateeja nikle — lamba time chuno (jaise Pichhle 3 mahine).'};
   async function loadHealth(fresh){if(S.session?.role!=='Owner')return;const n=++HL.seq,epoch=S.epoch;if(!HL.data)$('ohHaal').innerHTML='<p class="help">Overall haal nikal raha hai…</p>';
@@ -1796,11 +1796,11 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     return up?'Achha: '+i.good+u+' ya zyada · Kamzor: '+i.bad+u+' se kam':'Achha: '+i.good+u+' tak · Kamzor: '+i.bad+u+' se zyada';}
   function hlVal(i){if(i.v==null)return '—';if(i.key==='bikri')return i.v+' <small style="font-size:14px">/ 100</small>';if(i.key==='calls')return i.v+'% <small style="font-size:14px">target ka</small>';return i.v+'%';}
   function hlDetail(i){
-    if(i.key==='calls'){if(!i.rows||!i.rows.length)return '<p class="hlS">In dino me calls nahi hue.</p>';
-      return '<p class="hlS">'+i.rows.map(r=>'<b>'+esc(r.crm)+'</b>: roz ~'+r.avg+' customer (target '+r.target+')').join(' · ')+(i.targetSet?'':' · target set nahi, 60 maana — Team tab me badlo')+'</p>';}
-    if(!i.d)return '<p class="hlS">In dino me koi customer nahi.</p>';
+    if(i.key==='calls'){if(!i.rows||!i.rows.length)return '<p class="hlS">In dino me kisi CRM ne call nahi ki.</p>';
+      return '<p class="hlS">'+i.rows.map(r=>'<b>'+esc(r.crm)+'</b>: roz ~'+r.avg+' customer (target '+r.target+')').join(' · ')+(i.targetSet?'':' · target set nahi, 60 maana — Team tab me badlo')+(i.partToday?' · aaj ka din abhi chal raha hai, isliye aaj ka target utne hi ghanton ka gina':'')+'</p>';}
+    if(!i.d)return '<p class="hlS">'+({data:'In dino me CRM ne koi naya lead nahi banaya — isliye check karne ko kuch nahi.',aaye:'In dino me kisi visit ki date nahi aayi.',visitOld:'Koi visit baaki nahi.',late:'Koi chalu customer nahi.'}[i.key]||'In dino me aise customer nahi aaye.')+'</p>';
     const num=i.list&&i.n?anBtn(i.list,'',String(i.n),'',i.title,i.what):String(i.n);
-    return '<p class="hlS">'+num+' / '+i.d+' customer'+(i.v==null?' — itne kam customer pe rang nahi lagaya':'')+'</p>';}
+    return '<p class="hlS">'+num+' / '+i.d+' customer'+(i.few?' — sirf '+i.d+' customer, isliye Achha / Kamzor nahi bola (10+ hone pe rang lagega). Lamba time chuno to pakka pata chalega.':'')+'</p>';}
   function renderHealth(){const d=HL.data;if(!d)return;const its=d.items||[],c=d.count||{};
     const order=['aaye','bikri','visitOld','late','calls','visitTay','data','phone','interest'];
     const fix=its.filter(i=>i.grade==='b').sort((a,b)=>order.indexOf(a.key)-order.indexOf(b.key)).slice(0,3);

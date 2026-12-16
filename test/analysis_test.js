@@ -128,7 +128,7 @@ await sync({ op: 'append', table: 'CRM Visits', headers: ['ID', 'LeadID', 'CRM',
 const HC = await api('getHealthCard', owner, w7, today, '', true);
 const hi = k => HC.items.find(i => i.key === k);
 check(HC.items.length === 9 && ['g', 'm', 'b', 'na'].includes(HC.overall), 'report card: 9 hisse + overall');
-check(hi('phone').d < 10 && hi('phone').v === null && hi('phone').grade === 'na', 'kam customer → rang nahi (na): ' + JSON.stringify([hi('phone').n, hi('phone').d]));
+check(hi('phone').d < 10 && hi('phone').v !== null && hi('phone').few && hi('phone').grade === 'na', 'kam customer → rang nahi (na): ' + JSON.stringify([hi('phone').n, hi('phone').d]));
 check(hi('visitOld').n === 1 && hi('visitOld').d === 2, 'purani visit 1 (E, IST date sahi padhi) / khuli visit 2: ' + JSON.stringify(hi('visitOld')));
 const vo = await api('getAnalysisList', owner, 'visitOld', '', w7, today, '', false);
 check(vo.total === 1 && vo.rows[0].id === 'E' && /update nahi hua/.test(vo.rows[0].flag), 'purani visit ki list = E');
