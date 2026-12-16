@@ -27,5 +27,17 @@ const lc = (await call('getMyQueueDetails', { token: tok, args: ['cat', 0, 25] }
 check(lc.total === 1 && lc.items[0].id === 'C', 'Catalogue list');
 const badB = await call('getMyQueueDetails', { token: tok, args: ['xyz', 0, 25] });
 check(!badB.ok, 'galat list naam → mana');
+// Naye customer ki baari: apni baari wale pehle, doosron ke baad me; 2 ghante se ruka hua sabka
+const fresh = (id, crm, ageH, score) => [id, 'Naya ' + id, '98200000' + id.padStart(2, '0'), crm, 'fresh', 'Yet To Call', '', '', new Date(Date.now() - ageH * 3600000).toISOString(), 1, score];
+await sync({ op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'CRM', 'Status', 'Disposition', 'LastCallAt', 'NextFollowupAt', 'CreatedAt', 'RowVersion', 'Score'], rows: [
+  fresh('11', 'Ananya', 0.5, 10), fresh('12', 'Khushi', 0.2, 5), fresh('13', 'Ananya', 3, 5), fresh('14', 'Khushi', 0.1, 5)] });
+const q = (await call('getMyCallsData', { token: tok, args: [] })).result;
+const ids = (q.queue || []).filter(l => ['11', '12', '13', '14'].includes(l.id)).map(l => l.id);
+check(ids.length === 3 && ids.includes('12') && ids.includes('14') && ids.includes('13') && !ids.includes('11'), 'Khushi ko pehle apni baari ke 2 + 3 ghante se ruka Ananya wala; Ananya ka naya wala nahi: ' + ids);
+const tokA = (await call('login', { args: ['ananya', 'pass1234'] })).result.token;
+const qa = (await call('getMyCallsData', { token: tokA, args: [] })).result;
+const ia = (qa.queue || []).filter(l => ['11', '12', '13', '14'].includes(l.id)).map(l => l.id);
+check(ia.includes('11') && !ia.includes('13'), 'Ananya ko apni baari wala 11 (13 Khushi ne pakda hua hai): ' + ia);
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

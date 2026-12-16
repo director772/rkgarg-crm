@@ -7,8 +7,8 @@
 // Kya hota hai (har line ke liye):
 //  - Meta lead id (l:123…) pehle aa chuki → kuch nahi, jawab "pehle hi aa chuka" (Sheet dobara bheje to bhi duplicate nahi).
 //  - Mobile CRM me nahi → naya customer, Source "Meta Ad", product / shehar / kitne piece bhar ke.
-//      Campaign ke naam me kisi CRM ka naam ho (jaise "FORMS FOR KHUSHI") → seedha usi CRM ka.
-//      Warna sab CRM ke "naye customer" pool me (jo pehle call kare uska).
+//      Sab active CRM me barabar baari (jiske paas sabse kam naye customer). Apni baari wale khatam → doosron ke bhi
+//      le sakti hai; jo pehle call kare, customer uska.
 //  - Mobile pehle se CRM me:
 //      • CRM ne isi form wala lead haath se pehle hi daal diya tha (lead form time se 1 din pehle ya baad me bana)
 //        → naya nahi banta, sirf khaali product / shehar bhar jaate hai + note. Follow-up nahi chhedte.
@@ -17,7 +17,7 @@
 //  - Videshi / galat number → chhod dete hai.
 import { first, all, stmt, insertStmt, auditStmt, isUniqueFailure } from './db.js';
 import { normalizeMobile, isValidMobile, uuid, fmtDateTime } from './util.js';
-import { activeTeam } from './auth.js';
+import { turnPicker } from './crm.js';
 
 const WHO = 'Sheet: Meta Form';
 const SOURCE = 'Meta Ad';
@@ -109,17 +109,17 @@ export async function handleFormLeads(request, env) {
   try { body = await request.json(); } catch (e) { return reply({ ok: false, error: 'Bad request.' }, 400); }
   const rows = Array.isArray(body && body.leads) ? body.leads.slice(0, MAX_ROWS) : [];
   const now = Date.now(), db = env.DB;
-  const team = await activeTeam(db);
+  const nextTurn = await turnPicker(db);
   const results = [];
   for (const raw of rows) {
     const f = readRow(raw, now);
-    try { results.push(Object.assign({ id: f.id }, await oneRow(db, f, team, now))); }
+    try { results.push(Object.assign({ id: f.id }, await oneRow(db, f, nextTurn, now))); }
     catch (e) { console.error('form-leads', e && e.stack || e); results.push({ id: f.id, result: 'error', msg: 'Server error — agli baar dobara koshish hogi' }); }
   }
   return reply({ ok: true, results });
 }
 
-async function oneRow(db, f, team, now) {
+async function oneRow(db, f, nextTurn, now) {
   if (!f.id) return { result: 'skip', msg: 'Lead id khaali' };
   const done = await first(db, 'SELECT Result, LeadID FROM FormInbox WHERE LeadgenID=?', f.id);
   if (done) return { result: 'done', leadId: done.LeadID, msg: 'Pehle hi CRM me aa chuka' };
@@ -132,7 +132,7 @@ async function oneRow(db, f, team, now) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const lead = await first(db, 'SELECT * FROM Leads WHERE Mobile=?', f.mobile);
     try {
-      return lead ? await existing(db, lead, f, now, stamp, log) : await create(db, f, team, stamp, log);
+      return lead ? await existing(db, lead, f, now, stamp, log) : await create(db, f, nextTurn, stamp, log);
     } catch (e) {
       if (attempt === 0 && isUniqueFailure(e, 'Leads')) continue;           // isi waqt kisi ne same number daala — purane jaisa chalao
       if (isUniqueFailure(e, 'FormInbox')) return { result: 'done', msg: 'Pehle hi CRM me aa chuka' };
@@ -142,14 +142,8 @@ async function oneRow(db, f, team, now) {
   return { result: 'error', msg: 'Dobara koshish hogi' };
 }
 
-/** Campaign ke naam me CRM ka naam (poora shabd) → wahi CRM; warna pool (''). */
-export function crmFromCampaign(campaign, team) {
-  const c = ' ' + String(campaign || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
-  return (team || []).find(t => t && c.includes(' ' + String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ')) || '';
-}
-
-async function create(db, f, team, stamp, log) {
-  const id = uuid(), crm = crmFromCampaign(f.campaign, team);
+async function create(db, f, nextTurn, stamp, log) {
+  const id = uuid(), crm = nextTurn(); // sab CRM me barabar (campaign ka naam nahi dekhte)
   const lead = { ID: id, Name: f.name || 'Meta form customer', Mobile: f.mobile, City: f.city, Source: SOURCE, Product: f.product, CRM: crm,
     Pincode: '', State: '', Status: 'fresh', Disposition: 'Yet To Call', Score: NEW_SCORE, LastCallAt: '', NextActionType: 'Call', NextFollowupAt: '',
     Note: formNote(f).slice(0, 3000), CreatedAt: f.at, CreatedBy: WHO, LastUpdatedAt: stamp, LastUpdatedBy: WHO, RowVersion: 1, LastReq: '' };
@@ -158,7 +152,7 @@ async function create(db, f, team, stamp, log) {
     log(id, 'new'),
     auditStmt(db, WHO, 'FORM_LEAD_NEW', 'Lead', id, { mobile: f.mobile, form: f.form, ad: f.ad, crm }, stamp)
   ]);
-  return { result: 'new', leadId: id, msg: 'Naya lead bana' + (crm ? ' — ' + crm + ' ka' : ' — sab CRM ke pool me') };
+  return { result: 'new', leadId: id, msg: 'Naya lead bana' + (crm ? ' — ' + crm + ' ki baari' : ' — sab CRM ke liye') };
 }
 
 async function existing(db, lead, f, now, stamp, log) {

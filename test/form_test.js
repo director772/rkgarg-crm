@@ -2,7 +2,7 @@
 import { D1Shim } from './d1shim.js';
 import { handle } from '../src/api.js';
 import { sha256Hex } from '../src/util.js';
-import { indianMobile, productOf, crmFromCampaign } from '../src/formleads.js';
+import { indianMobile, productOf } from '../src/formleads.js';
 
 const KEY = 'form-test-key-1234567890';
 const env = { DB: new D1Shim(new URL('../schema.sql', import.meta.url).pathname), SYNC_KEY: 'test-sync-key-1234567890', LEAD_FORM_KEY: KEY };
@@ -18,11 +18,11 @@ const row = (id, phone, extra) => Object.assign({ id, created_time: new Date(Dat
 // chhote kaam
 check(indianMobile('p:+918174891163') === '8174891163' && indianMobile('p:+16465550000') === '' && indianMobile('08174891163') === '8174891163' && indianMobile('p:+916306415182*7991580442') === '6306415182', 'number saaf (+91, 0, videshi)');
 check(productOf('denim_jeans|cotton_trousers|formal_trousers') === 'Jeans + Cotton Trouser + Formal Trouser', 'product naam');
-check(crmFromCampaign('FORMS FOR KHUSHI', ['Ananya', 'Khushi']) === 'Khushi' && crmFromCampaign('FORMS 11.12', ['Khushi']) === '' && crmFromCampaign('Khushiyan sale', ['Khushi']) === '', 'campaign se CRM (poora shabd)');
 
 // setup
 const salt = 's1';
-await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Team', headers: ['Name', 'Active'], rows: [['Khushi', true], ['Ananya', true]] });
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Team', headers: ['Name', 'Active'], rows: [['Khushi', true], ['Ananya', true], ['Neha', true]] });
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Users', headers: ['Username', 'PasswordHash', 'Salt', 'DisplayName', 'Role', 'TeamMemberName', 'Active'], rows: [['khushi', 'x', 's', 'Khushi', 'CRM', 'Khushi', true], ['ananya', 'x', 's', 'Ananya', 'CRM', 'Ananya', true]] });
 const old = new Date(Date.now() - 30 * 86400000).toISOString(), recent = new Date(Date.now() - 2 * 3600000).toISOString();
 await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'RowVersion'],
   rows: [['OLD1', 'Purana', '9810000009', 'Agra', 'Meta Ad', 'Jeans', 'Ananya', 'closed', 'No Requirement', 8, old, 'Close Lead', '', 'mana kiya', old, 2],
@@ -38,10 +38,10 @@ const r1 = await send([row('l:1', 'p:+919811111111'), row('l:2', 'p:+91981111111
   row('l:4', 'p:+919810000009'), row('l:5', 'p:+919810000008'), row('l:6', 'p:+919811111111')]);
 const R = Object.fromEntries(r1.data.results.map(x => [x.id, x]));
 check(r1.status === 200 && r1.data.ok, '200 ok');
-check(R['l:1'].result === 'new' && lead('9811111111').CRM === 'Khushi' && lead('9811111111').Source === 'Meta Ad' && lead('9811111111').Product === 'Jeans + Cotton Trouser' && lead('9811111111').City === 'Jaipur', 'naya lead: Khushi ka, product/shehar bhara');
+check(R['l:1'].result === 'new' && ['Khushi', 'Ananya'].includes(lead('9811111111').CRM) && lead('9811111111').Source === 'Meta Ad' && lead('9811111111').Product === 'Jeans + Cotton Trouser' && lead('9811111111').City === 'Jaipur', 'naya lead: kisi CRM ki baari, product/shehar bhara');
 check(/Kitne piece: 100–500 piece/.test(lead('9811111111').Note) && /Instagram/.test(lead('9811111111').Note) && lead('9811111111').CreatedBy === 'Sheet: Meta Form', 'note me piece, platform; CreatedBy Sheet');
 check(Math.abs(Date.parse(lead('9811111111').CreatedAt) - (Date.now() - 3600000)) < 5000, 'CreatedAt = form ka time');
-check(R['l:2'].result === 'new' && lead('9811111112').CRM === '', 'campaign me naam nahi → pool');
+check(R['l:2'].result === 'new' && new Set([lead('9811111111').CRM, lead('9811111112').CRM]).size === 2 && lead('9811111112').CRM !== 'Neha', '2 naye lead → Khushi aur Ananya me ek-ek (bina login wali Neha ko nahi)');
 check(R['l:3'].result === 'skip' && !lead('6465550000'), 'videshi number chhoda');
 check(R['l:4'].result === 'again' && lead('9810000009').Status === 'callback' && /Meta form se dobara aaya/.test(lead('9810000009').Note) && lead('9810000009').CRM === 'Ananya', 'purana band customer → dobara khula, wahi CRM');
 const m = lead('9810000008');

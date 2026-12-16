@@ -48,7 +48,7 @@ check(n1.status === 200 && n1.data.results[0].skipped === 'normal-chat' && env.D
 // --- new ad lead ---
 const r1 = await hook(meta('919811111111', '=Ramesh Garments', 'Rate batao LB cotton ka', AD, 'wamid.A1'));
 const L = lead('9811111111');
-check(r1.data.results[0].created && L && L.Source === 'Meta Ad' && L.CRM === '' && Number(L.Score) === 10 && L.Status === 'fresh', 'ad se naya customer bana (Meta Ad, Score 10, CRM khaali = sabke liye)');
+check(r1.data.results[0].created && L && L.Source === 'Meta Ad' && L.CRM === 'Neha' && Number(L.Score) === 10 && L.Status === 'fresh', 'ad se naya customer bana (Meta Ad, Score 10, Neha ki baari — akeli CRM)');
 check(L.Name === 'Ramesh Garments', 'naam se = hata (Sheet formula na bane)');
 check(/LB Cotton Trouser/.test(L.Note) && /Rate batao/.test(L.Note), 'note mein ad ka naam + pehla message');
 const dup = await hook(meta('919811111111', 'Ramesh', 'Rate batao LB cotton ka', AD, 'wamid.A1'));

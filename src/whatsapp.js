@@ -18,6 +18,7 @@
 //  3) Seedha chhota format: { mobile, name, text, adTitle, adId, adUrl, msgId }
 import { first, stmt, insertStmt, auditStmt, isUniqueFailure } from './db.js';
 import { normalizeMobile, isValidMobile, uuid, fmtDateTime } from './util.js';
+import { turnPicker } from './crm.js';
 
 const WHO = 'WhatsApp Ad';
 const SOURCE = 'Meta Ad';            // New Lead form mein jo "Meta Ad" source hai, wahi — reports ek jaisi rahe
@@ -196,7 +197,7 @@ function adNote(m) {
 
 async function newLead(db, m, mobile, pinData, stamp, log) {
   const id = uuid();
-  const lead = { ID: id, Name: cleanName(m.name) || 'WhatsApp customer', Mobile: mobile, City: pinData ? pinData.city : '', Source: SOURCE, Product: '', CRM: '',
+  const lead = { ID: id, Name: cleanName(m.name) || 'WhatsApp customer', Mobile: mobile, City: pinData ? pinData.city : '', Source: SOURCE, Product: '', CRM: await turnPicker(db).then(next => next()), // sab CRM me barabar baari
     Pincode: pinData ? pinData.pincode : '', State: pinData ? pinData.state : '', Status: 'fresh', Disposition: 'Yet To Call', Score: NEW_SCORE,
     LastCallAt: '', NextActionType: 'Call', NextFollowupAt: '', Note: adNote(m), CreatedAt: stamp, CreatedBy: WHO, LastUpdatedAt: stamp, LastUpdatedBy: WHO, RowVersion: 1, LastReq: '' };
   await db.batch([

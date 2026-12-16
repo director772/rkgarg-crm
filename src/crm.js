@@ -93,11 +93,34 @@ function bucket(lead, now) {
  * While a new customer is on someone's screen it is "held" for them (LeadClaims) so two
  * people don't phone the same customer.
  */
+/**
+ * Naye customer barabar baantna: apne aap aaya naya lead (Sheet / WhatsApp) us CRM ke naam lagta hai jiske paas
+ * abhi sabse kam "pehli call baaki" wale customer hain (login wale active CRM). Ye sirf BAARI hai, pakka maalik nahi:
+ * apni baari wale khatam ho jaayein to CRM doosron ke naye customer bhi le sakti hai — jo pehle call kare, uska.
+ */
+export async function turnPicker(db) {
+  const team = await activeTeam(db);
+  const users = await all(db, "SELECT TeamMemberName FROM Users WHERE Role='CRM' AND Active=1");
+  const can = new Set(users.map(u => String(u.TeamMemberName || '')));
+  const callers = team.filter(t => can.has(t));
+  const load = new Map(callers.map(c => [c, 0]));
+  if (callers.length) {
+    (await all(db, "SELECT CRM, COUNT(*) AS n FROM Leads WHERE Status<>'closed' AND COALESCE(LastCallAt,'')='' AND COALESCE(NextFollowupAt,'')='' AND CRM IN (" + callers.map(() => '?').join(',') + ') GROUP BY CRM', ...callers))
+      .forEach(r => load.set(String(r.CRM), Number(r.n) || 0));
+  }
+  return () => {
+    if (!callers.length) return '';
+    let best = callers[0];
+    callers.forEach(c => { if (load.get(c) < load.get(best)) best = c; });
+    load.set(best, load.get(best) + 1);
+    return best;
+  };
+}
 export const isPoolLead = l => l.status !== 'closed' && !l.lastCallAt && !l.nextFollowupAt;
 const isPoolRow = r => isPoolLead({ status: r.Status, lastCallAt: toIso(r.LastCallAt), nextFollowupAt: toIso(r.NextFollowupAt) });
 /** Customers this CRM may see: own customers + all new (not yet called) customers. */
 const visibleTo = (s, l) => s.role === 'Owner' || (!!s.teamMemberName && (l.crm === s.teamMemberName || isPoolLead(l)));
-const HOLD_MS = 15 * 60000, HOLD_RENEW_MS = 10 * 60000, HOLD_COUNT = 3;
+const HOLD_MS = 15 * 60000, HOLD_RENEW_MS = 10 * 60000, HOLD_COUNT = 3, TURN_WAIT_MS = 2 * 3600000;
 const takenMessage = crm => 'Ye customer ab ' + (crm || 'kisi aur CRM') + ' ke paas hai (unhone pehle call kar li ya owner ne badla). Aapki entry save nahi hui.';
 
 // Alag list: jinka aakhri jawab "Interested" ya "Catalogue Sent" hai (band customer nahi) — CRM ko baar baar dhoondna na pade.
@@ -141,9 +164,12 @@ function nextList(s, leads, now, held) {
     return l.crm === me && !!l.nextFollowupAt && new Date(l.nextFollowupAt) <= now;
   });
   const rank = l => held.get(String(l.id)) === me ? 0 : 1;
+  // Naye customer: pehle apni baari wale (ya bina baari / 2 ghante se zyada ruke hue), phir doosron ki baari wale
+  const nowMs = now.getTime();
+  const turn = l => !l.crm || l.crm === me || (nowMs - (Date.parse(l.createdAt) || nowMs)) > TURN_WAIT_MS ? 0 : 1;
   list.sort((a, b) => {
     const x = a.nextFollowupAt ? 0 : 1, y = b.nextFollowupAt ? 0 : 1;
-    return x - y || (x === 0 ? new Date(a.nextFollowupAt) - new Date(b.nextFollowupAt) : rank(a) - rank(b) || b.score - a.score ||
+    return x - y || (x === 0 ? new Date(a.nextFollowupAt) - new Date(b.nextFollowupAt) : rank(a) - rank(b) || turn(a) - turn(b) || b.score - a.score ||
       new Date(a.createdAt || 0) - new Date(b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
   });
   return list;
