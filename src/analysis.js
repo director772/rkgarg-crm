@@ -287,6 +287,11 @@ function visitTaySet(C, R, crm, intr) {
   return new Set([...intr].filter(id => vs.has(id)));
 }
 // Visit pe aana: jin visits ki date is time me thi (aaj tak), un customers me se kitne aaye (Done / Converted).
+function bikriSetOf(C, R, crm, intr) {
+  const sold = new Set();
+  C.visits.forEach(v => { if ((!crm || v.crm === crm) && v.soldDk && (!R.from || v.soldDk >= R.from)) sold.add(v.lead); });
+  return new Set([...intr].filter(id => sold.has(id)));
+}
 function visitDueSets(C, R, crm, today) {
   const due = new Set(), came = new Set();
   C.visits.forEach(v => { if ((!crm || v.crm === crm) && R.inR(v.planDk) && v.planDk <= today) { due.add(v.lead); if (v.status === 'Done' || v.status === 'Converted') came.add(v.lead); } });
@@ -303,7 +308,7 @@ const HEALTH = [
     fix: 'Catalogue bhejte hi usi call me visit ka din aur time pakka karo.' },
   { key: 'aaye', title: 'Visit pe aana', what: 'Jinki visit ki date aa chuki, unme se kitne sach me dukaan aaye', dir: 'up', good: 40, bad: 20, unit: '%', list: 'visitCame',
     fix: 'Visit se ek din pehle aur usi subah yaad dilane ka call karo.' },
-  { key: 'bikri', title: 'Bikri', what: 'Har 100 interested customer me se kitno ne maal liya', dir: 'up', good: 5, bad: 2, unit: '', list: 'sold',
+  { key: 'bikri', title: 'Bikri', what: 'In dino jo customer interested hue, unme se har 100 me kitno ne maal liya (ab tak)', dir: 'up', good: 5, bad: 2, unit: '', list: 'bikri',
     fix: 'Pehle visit ko pakka karo — dukaan aane wale hi maal lete hain.' },
   { key: 'late', title: 'Follow-up time pe', what: 'Chalu customers me se kitno ka follow-up abhi late hai (abhi ka haal)', dir: 'down', good: 15, bad: 35, unit: '%', list: 'late',
     fix: 'Roz pehle purane late customers ko call karwao, phir naye.' },
@@ -331,7 +336,11 @@ export async function getHealthCard(env, s, from, to, crm, fresh) {
   const tay = visitTaySet(C, R, crm, cs.intr), VD = visitDueSets(C, R, crm, today);
   put('visitTay', tay.size, cs.intr.size);
   put('aaye', VD.came.size, VD.due.size);
-  put('bikri', uniqLeads(vIn, 'soldDk', R.inR), cs.intr.size);
+  // Bikri: ISI time ke interested customers me se kitno ne (ab tak) maal liya — dono ginti same customers ki.
+  // 7 din se chhote time pe nahi naapte: interested hone ke baad maal lene me aam taur pe ~1 hafta lagta hai.
+  const bikriSet = bikriSetOf(C, R, crm, cs.intr), span = R.from && R.to ? Math.round((Date.parse(R.to) - Date.parse(R.from)) / DAY) + 1 : 999;
+  put('bikri', bikriSet.size, cs.intr.size);
+  if (span < 7) Object.assign(val.bikri, { v: null, few: false, short: true, span });
   const chalu = L.filter(r => !r.closed);
   put('late', chalu.filter(r => ageBucket(r, nowMs) >= 0).length, chalu.length);
   const openV = vIn.filter(v => v.open && v.planDk);
@@ -430,6 +439,7 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
       ids = C.recs.filter(r => R.inR(r.cdk) && r.creator.name === a1 && (f === 'created' || (f === 'pinEmpty' ? !r.pin : r[f])));
       flag = r => [r.prodBad ? 'Product khaali / "...."' : '', r.cityBad ? 'City khaali / "...."' : r.cityState ? 'City me sirf state' : '', !r.pin ? 'Pincode nahi' : '', r.nameBad ? 'Naam nahi' : ''].filter(Boolean).join(' · ');
       break; }
+    case 'bikri': ids = bikriSetOf(C, R, crm, callStats(C, R, crm).intr); break;
     case 'visitTay': ids = visitTaySet(C, R, crm, callStats(C, R, crm).intr); break;
     case 'visitCame': ids = visitDueSets(C, R, crm, today).came; break;
     case 'visitPlan': ids = new Set(C.visits.filter(v => (!crm || v.crm === crm) && R.inR(v.planDk) && v.planDk <= today).map(v => v.lead)); break;

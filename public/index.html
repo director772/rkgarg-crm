@@ -1799,6 +1799,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     if(i.key==='calls'){if(!i.rows||!i.rows.length)return '<p class="hlS">In dino me kisi CRM ne call nahi ki.</p>';
       const one=d0=>i.partToday&&HL.data&&HL.data.from===HL.data.to;
       return '<p class="hlS">'+i.rows.map(r=>'<b>'+esc(r.crm)+'</b>: '+(one()?'aaj abhi tak <b>'+r.todayN+'</b> customer (is raftaar se din me ~'+r.avg+', target '+r.target+')':'roz ~'+r.avg+' customer (target '+r.target+')')).join(' · ')+(i.targetSet?'':' · target set nahi, 60 maana — Team tab me badlo')+(i.partToday?' · aaj ka din abhi chal raha hai — 10 baje se ab tak ke ghanton ke hisaab se naapa':'')+'</p>';}
+    if(i.short)return '<p class="hlS"><b>'+i.span+' din</b> me bikri nahi naapi jaati — interested hone ke baad customer ko maal lene me aam taur pe ~1 hafta lagta hai, isliye itne kam din me ye number galat tasveer deta. Upar <b>"Is mahine"</b> ya 7+ din chuno.</p>';
     if(!i.d)return '<p class="hlS">'+({data:'In dino me CRM ne koi naya lead nahi banaya — isliye check karne ko kuch nahi.',aaye:'In dino me kisi visit ki date nahi aayi.',visitOld:'Koi visit baaki nahi.',late:'Koi chalu customer nahi.'}[i.key]||'In dino me aise customer nahi aaye.')+'</p>';
     const num=i.list&&i.n?anBtn(i.list,'',String(i.n),'',i.title,i.what):String(i.n);
     return '<p class="hlS">'+num+' / '+i.d+' customer'+(i.few?' — sirf '+i.d+' customer, isliye Achha / Kamzor nahi bola (10+ hone pe rang lagega). Lamba time chuno to pakka pata chalega.':'')+'</p>';}
