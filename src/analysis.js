@@ -72,7 +72,8 @@ async function readCore(db) {
     const id = String(l.ID), created = toMs(l.CreatedAt), next = toMs(l.NextFollowupAt), last = toMs(l.LastCallAt);
     const status = String(l.Status || ''), closed = status === 'closed';
     // Sirf ". .." jaisa likha (koi akshar / number nahi) = khaali maana
-    const pRaw = meaningful(l.Product), pKey = pRaw.toLowerCase();
+    // "Only men's" aur "Only mens" ek hi gine: chhote akshar, ' . hata ke
+    const pRaw = meaningful(l.Product), pKey = pRaw.toLowerCase().replace(/['’`.]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
     if (pKey && !prodLabel.has(pKey)) prodLabel.set(pKey, pRaw.slice(0, 40));
     const cRaw = meaningful(l.City), st = l.State || stateOf(l.City) || '';
     // City ki jagah state likha ("Bihar", "Up") → shehar nahi, "sirf state likha"
@@ -208,6 +209,7 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
   const pk = new Set([...cur.prods.keys(), ...prev.prods.keys()]);
   const movers = [...pk].map(k => ({ product: k ? (C.prodLabel.get(k) || k) : '(likha nahi)', key: k, cur: cur.prods.get(k) || 0, prev: prev.prods.get(k) || 0 }))
     .sort((a, b) => Math.abs(b.cur - b.prev) - Math.abs(a.cur - a.prev) || b.cur - a.cur).slice(0, 8);
+  cur.prodBlank = cur.prods.get('') || 0; prev.prodBlank = prev.prods.get('') || 0;
   delete cur.prods; delete prev.prods;
 
   // 4) Source / Product / City / Pincode / State — customer ab tak kahan pahunche
