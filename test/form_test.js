@@ -52,5 +52,18 @@ const r2 = await send([row('l:1', 'p:+919811111111'), row('l:4', 'p:+91981000000
 check(r2.data.results.every(x => x.result === 'done') && count() === n0 + 2, 'Sheet dobara bheje → "pehle hi aa chuka", kuch nahi bana');
 check(env.DB.db.prepare("SELECT COUNT(*) AS n FROM SyncLog WHERE Tab='Leads'").get().n >= 4, 'backup Sheet ke liye SyncLog me gaya');
 
+// Pehle se pade bina-call lead (sab Khushi ke) → agla POST aate hi barabar
+const ago = h => new Date(Date.now() - h * 3600000).toISOString();
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'CRM', 'Status', 'Disposition', 'Score', 'CreatedAt', 'CreatedBy', 'RowVersion'],
+  rows: [1, 2, 3, 4, 5, 6].map(i => ['K' + i, 'Purana pool ' + i, '98300000' + String(i).padStart(2, '0'), 'Khushi', 'fresh', 'Yet To Call', 10, ago(i), 'Sheet: Meta Form', 1])
+    .concat([['M1', 'Haath ka', '9830000099', 'Khushi', 'fresh', 'Yet To Call', 10, ago(1), 'khushi', 1]]) });
+await send([row('l:9', 'p:+919811111119')]);
+const cnt = c => env.DB.db.prepare("SELECT COUNT(*) AS n FROM Leads WHERE CRM=? AND COALESCE(LastCallAt,'')='' AND CreatedBy='Sheet: Meta Form' AND Status<>'closed'").get(c).n;
+check(Math.abs(cnt('Khushi') - cnt('Ananya')) <= 1, 'pehle se pade apne aap wale lead barabar ho gaye: Khushi ' + cnt('Khushi') + ' · Ananya ' + cnt('Ananya'));
+check(lead('9830000099').CRM === 'Khushi', 'CRM ka haath se daala lead nahi chheda');
+const ver = env.DB.db.prepare('SELECT SUM(RowVersion) AS v FROM Leads').get().v;
+await send([row('l:10', 'p:+919811111120')]);
+check(Math.abs(cnt('Khushi') - cnt('Ananya')) <= 1, 'naya lead bhi kam wale ko');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

@@ -17,7 +17,7 @@
 //  - Videshi / galat number → chhod dete hai.
 import { first, all, stmt, insertStmt, auditStmt, isUniqueFailure } from './db.js';
 import { normalizeMobile, isValidMobile, uuid, fmtDateTime } from './util.js';
-import { turnPicker } from './crm.js';
+import { turnPicker, rebalanceAutoPool } from './crm.js';
 
 const WHO = 'Sheet: Meta Form';
 const SOURCE = 'Meta Ad';
@@ -116,6 +116,8 @@ export async function handleFormLeads(request, env) {
     try { results.push(Object.assign({ id: f.id }, await oneRow(db, f, nextTurn, now))); }
     catch (e) { console.error('form-leads', e && e.stack || e); results.push({ id: f.id, result: 'error', msg: 'Server error — agli baar dobara koshish hogi' }); }
   }
+  // Pehle se pade bina-call wale apne aap aaye lead bhi barabar (sirf farak ho to likhta hai)
+  try { await rebalanceAutoPool(db, new Date(now)); } catch (e) { console.error('rebalance', e && e.stack || e); }
   return reply({ ok: true, results });
 }
 

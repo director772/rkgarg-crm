@@ -98,14 +98,18 @@ function bucket(lead, now) {
  * abhi sabse kam "pehli call baaki" wale customer hain (login wale active CRM). Ye sirf BAARI hai, pakka maalik nahi:
  * apni baari wale khatam ho jaayein to CRM doosron ke naye customer bhi le sakti hai — jo pehle call kare, uska.
  */
-export async function turnPicker(db) {
+const AUTO_POOL_SQL = "Status<>'closed' AND COALESCE(LastCallAt,'')='' AND COALESCE(NextFollowupAt,'')='' AND CreatedBy IN ('Sheet: Meta Form','WhatsApp Ad')";
+async function turnCallers(db) {
   const team = await activeTeam(db);
   const users = await all(db, "SELECT TeamMemberName FROM Users WHERE Role='CRM' AND Active=1");
   const can = new Set(users.map(u => String(u.TeamMemberName || '')));
-  const callers = team.filter(t => can.has(t));
+  return team.filter(t => can.has(t));
+}
+export async function turnPicker(db) {
+  const callers = await turnCallers(db);
   const load = new Map(callers.map(c => [c, 0]));
   if (callers.length) {
-    (await all(db, "SELECT CRM, COUNT(*) AS n FROM Leads WHERE Status<>'closed' AND COALESCE(LastCallAt,'')='' AND COALESCE(NextFollowupAt,'')='' AND CRM IN (" + callers.map(() => '?').join(',') + ') GROUP BY CRM', ...callers))
+    (await all(db, 'SELECT CRM, COUNT(*) AS n FROM Leads WHERE ' + AUTO_POOL_SQL + ' AND CRM IN (' + callers.map(() => '?').join(',') + ') GROUP BY CRM', ...callers))
       .forEach(r => load.set(String(r.CRM), Number(r.n) || 0));
   }
   return () => {
@@ -115,6 +119,39 @@ export async function turnPicker(db) {
     load.set(best, load.get(best) + 1);
     return best;
   };
+}
+/**
+ * Pehle se pade (abhi tak bina call) apne aap aaye lead bhi barabar: jiske paas zyada hai, uske sabse naye lead
+ * kam wale CRM ki baari me. Jo lead kisi CRM ki screen pe abhi khula hai (LeadClaims) usko nahi chhedte.
+ * Sirf tab likhta hai jab farak 1 se zyada ho — warna koi likhai nahi.
+ */
+export async function rebalanceAutoPool(db, now = new Date()) {
+  const callers = await turnCallers(db);
+  if (!callers.length) return 0;
+  const rows = await all(db, 'SELECT ID, CRM, CreatedAt FROM Leads WHERE ' + AUTO_POOL_SQL);
+  if (!rows.length) return 0;
+  const held = new Set((await all(db, 'SELECT LeadID FROM LeadClaims WHERE Until > ?', now.getTime())).map(r => String(r.LeadID)));
+  const by = new Map(callers.map(c => [c, []])), free = [];
+  rows.forEach(r => { const c = String(r.CRM || ''); if (by.has(c)) by.get(c).push(r); else free.push(r); });
+  by.forEach(list => list.sort((a, b) => String(a.CreatedAt).localeCompare(String(b.CreatedAt))));
+  const moves = [];
+  const minC = () => callers.reduce((m, c) => by.get(c).length < by.get(m).length ? c : m, callers[0]);
+  const maxC = () => callers.reduce((m, c) => by.get(c).length > by.get(m).length ? c : m, callers[0]);
+  free.forEach(r => { if (held.has(String(r.ID))) return; const c = minC(); by.get(c).push(r); moves.push([r.ID, c]); }); // band / bina login CRM wale
+  for (let guard = 0; guard < 500; guard++) {
+    const hi = maxC(), lo = minC();
+    if (by.get(hi).length - by.get(lo).length <= 1) break;
+    const list = by.get(hi);
+    let i = list.length - 1; while (i >= 0 && held.has(String(list[i].ID))) i--;
+    if (i < 0) break;
+    const [r] = list.splice(i, 1); by.get(lo).push(r); moves.push([r.ID, lo]);
+  }
+  if (!moves.length) return 0;
+  const stamp = now.toISOString();
+  for (let i = 0; i < moves.length; i += 40) {
+    await db.batch(moves.slice(i, i + 40).map(([id, crm]) => stmt(db, "UPDATE Leads SET CRM=?, LastUpdatedAt=?, LastUpdatedBy='Barabar baari', RowVersion=RowVersion+1 WHERE ID=? AND " + AUTO_POOL_SQL, crm, stamp, id)));
+  }
+  return moves.length;
 }
 export const isPoolLead = l => l.status !== 'closed' && !l.lastCallAt && !l.nextFollowupAt;
 const isPoolRow = r => isPoolLead({ status: r.Status, lastCallAt: toIso(r.LastCallAt), nextFollowupAt: toIso(r.NextFollowupAt) });
