@@ -37,6 +37,7 @@ const WITH_SESSION = {
   checkDuplicateMobile: crm.checkDuplicateMobile,
   getCustomerProfile: crm.getCustomerProfile,
   searchCustomers: crm.searchCustomers,
+  searchEverywhere: crm.searchEverywhere,
   resetCaches: crm.resetCaches,
   getMyQueueDetails: crm.getMyQueueDetails,
   getOwnerCallReport: crm.getOwnerCallReport,

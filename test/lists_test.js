@@ -39,5 +39,20 @@ const qa = (await call('getMyCallsData', { token: tokA, args: [] })).result;
 const ia = (qa.queue || []).filter(l => ['11', '12', '13', '14'].includes(l.id)).map(l => l.id);
 check(ia.includes('11') && !ia.includes('13'), 'Ananya ko apni baari wala 11 (13 Khushi ne pakda hua hai): ' + ia);
 
+// Poora search: note me bhi
+await sync({ op: 'append', table: 'CallLog', headers: ['ID', 'LeadID', 'CallDate', 'Response', 'Note', 'CRM', 'CreatedBy', 'CreatedAt'], rows: [
+  ['c1', 'B', past, 'Interested', 'customer COD chahta hai, jaipur se', 'Khushi', 'khushi', past],
+  ['c2', 'C', past, 'Catalogue Sent', 'advance dega, cod nahi', 'Khushi', 'khushi', past],
+  ['c3', 'E', past, 'Interested', 'COD only', 'Ananya', 'ananya', past]] });
+const s1 = (await call('searchEverywhere', { token: tok, args: ['cod'] })).result;
+check(s1.total === 2 && s1.items.map(x => x.id).sort().join() === 'B,C' && !s1.canDownload, 'Khushi: "cod" call note me 2 (Ananya wala nahi), download nahi: ' + s1.items.map(x => x.id));
+check(/call \/ visit note/.test(s1.items[0].found) && s1.items[0].notes.length === 1, 'kahan mila + note dikhaya');
+const s2 = (await call('searchEverywhere', { token: tok, args: ['COD  jaipur'] })).result;
+check(s2.total === 1 && s2.items[0].id === 'B', 'do shabd: dono wale hi (B)');
+const s3 = (await call('searchEverywhere', { token: tok, args: ['c'] }));
+check(!s3.ok, '1 akshar → mana');
+const s4 = (await call('searchEverywhere', { token: tok, args: ['100%_x'] })).result;
+check(s4.total === 0, '% _ jaise akshar se sab nahi aata');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

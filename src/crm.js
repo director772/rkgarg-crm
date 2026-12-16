@@ -330,6 +330,50 @@ export async function searchCustomers(env, s, query) {
   }
   return { leads: matched.slice(0, 50), legacy: legacy.slice(0, 50), hasMore: matched.length > 50 || legacy.length > 50 };
 }
+/**
+ * Poora search (button / Enter se): naam, mobile, shehar, product, source aur NOTE — customer ka note, har call ka note
+ * aur visit ka note. Kai shabd likho ("COD jaipur") to sab shabd hone chahiye. Sirf button dabane pe chalta hai
+ * (har akshar pe nahi), taaki Cloudflare pe call / visit notes baar baar na padhe.
+ */
+export async function searchEverywhere(env, s, query) {
+  const raw = text(query, 'Search', 200).toLowerCase();
+  const words = [...new Set(raw.split(/\s+/).filter(Boolean))];
+  if (!words.length || raw.replace(/\s+/g, '').length < 2) fail('Kam se kam 2 akshar likho.');
+  const db = env.DB, r = new Run(env);
+  const key = [...words].sort((a, b) => b.length - a.length)[0];
+  const like = '%' + key.replace(/[\\%_]/g, m => '\\' + m) + '%';
+  const [leads, callRows, visitRows] = await Promise.all([
+    r.leads(),
+    all(db, "SELECT LeadID, Note, CallDate, Response, CRM FROM CallLog WHERE Note LIKE ? ESCAPE '\\' ORDER BY CallDate DESC", like),
+    all(db, "SELECT LeadID, Note, PlannedDate, Status FROM Visits WHERE Note LIKE ? ESCAPE '\\'", like)
+  ]);
+  const notes = new Map();
+  const addNote = (id, where, when, note) => { id = String(id); if (!notes.has(id)) notes.set(id, []); notes.get(id).push({ where, when, note: String(note || '').slice(0, 400) }); };
+  callRows.forEach(c => addNote(c.LeadID, 'Call note', c.CallDate ? fmtDateTime(new Date(c.CallDate)) : '', c.Note));
+  visitRows.forEach(v => addNote(v.LeadID, 'Visit note', v.PlannedDate || '', v.Note));
+  const has = (txt, w) => String(txt || '').toLowerCase().includes(w);
+  const out = [];
+  leads.forEach(l => {
+    if (!visibleTo(s, l)) return;
+    const extra = notes.get(String(l.id)) || [];
+    const fields = [l.name, l.mobile, l.city, l.state, l.product, l.source, l.note, ...extra.map(x => x.note)].join(' \n ').toLowerCase();
+    if (!words.every(w => fields.includes(w))) return;
+    const found = [];
+    if (words.some(w => has(l.name, w) || has(l.mobile, w))) found.push('Naam / mobile');
+    if (words.some(w => has(l.city, w) || has(l.state, w))) found.push('Shehar');
+    if (words.some(w => has(l.product, w))) found.push('Product');
+    if (words.some(w => has(l.note, w))) found.push('Customer note');
+    const hit = extra.filter(x => words.some(w => has(x.note, w)));
+    if (hit.length) found.push(hit.length + ' call / visit note');
+    out.push({ id: l.id, name: l.name, mobile: l.mobile, city: l.city, state: l.state, product: l.product, source: l.source, crm: l.crm, disposition: l.disposition,
+      status: l.status, lastCallDisplay: l.lastCallDisplay, nextFollowupDisplay: l.nextFollowupDisplay, note: String(l.note || '').slice(0, 400), found: found.join(', '),
+      notes: hit.slice(0, 3), _t: Date.parse(l.lastCallAt) || Date.parse(l.createdAt) || 0 });
+  });
+  out.sort((a, b) => b._t - a._t);
+  out.forEach(x => delete x._t);
+  const LIMIT = 2000;
+  return { query: raw, words, total: out.length, items: out.slice(0, LIMIT), more: out.length > LIMIT, canDownload: s.role === 'Owner', asOfDisplay: fmtDateTime(new Date()) };
+}
 export async function resetCaches(env, s) { requireOwner(s); return 'Caches cleared'; }
 
 export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
