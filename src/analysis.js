@@ -276,6 +276,20 @@ export async function getTeamCard(env, s, from, to, fresh) {
 }
 
 /* ---------------- Overall haal (report card: Achha / Theek / Kamzor) ---------------- */
+// Visit tay: in dino ke interested customers me se jinki visit tay hui — is time me "Visit Scheduled" call hui,
+// ya unki koi visit is time ki shuruaat ya uske baad ki date pe likhi hai (aage ki date bhi gini).
+function visitTaySet(C, R, crm, intr) {
+  const vs = new Set();
+  C.calls.forEach(c => { if (R.inR(c.dk) && (!crm || c.crm === crm) && c.resp === 'Visit Scheduled') vs.add(c.lead); });
+  C.visits.forEach(v => { if ((!crm || v.crm === crm) && v.planDk && (!R.from || v.planDk >= R.from)) vs.add(v.lead); });
+  return new Set([...intr].filter(id => vs.has(id)));
+}
+// Visit pe aana: jin visits ki date is time me thi (aaj tak), un customers me se kitne aaye (Done / Converted).
+function visitDueSets(C, R, crm, today) {
+  const due = new Set(), came = new Set();
+  C.visits.forEach(v => { if ((!crm || v.crm === crm) && R.inR(v.planDk) && v.planDk <= today) { due.add(v.lead); if (v.status === 'Done' || v.status === 'Converted') came.add(v.lead); } });
+  return { due, came };
+}
 // Har hissa ek % ya ginti, aur do had: isse achha = Achha, isse bura = Kamzor, beech me = Theek.
 // up = zyada achha (jaise bikri), down = kam achha (jaise late).
 const HEALTH = [
@@ -283,9 +297,9 @@ const HEALTH = [
     fix: 'Alag-alag time pe call karo — shaam 6–7 baje sabse zyada phone uthte hain.' },
   { key: 'interest', title: 'Customer ka interest', what: 'Jinse baat hui, unme se kitne interested hue', dir: 'up', good: 60, bad: 40, unit: '%', list: 'interested',
     fix: 'Ad / catalogue sahi customer nahi la raha — ad ka maal aur rate dobara dekho.' },
-  { key: 'visitTay', title: 'Visit tay karna', what: 'Interested customers me se kitno ki dukaan visit tay hui', dir: 'up', good: 25, bad: 12, unit: '%', list: 'visitPlan',
+  { key: 'visitTay', title: 'Visit tay karna', what: 'Interested customers me se kitno ki dukaan visit tay hui', dir: 'up', good: 25, bad: 12, unit: '%', list: 'visitTay',
     fix: 'Catalogue bhejte hi usi call me visit ka din aur time pakka karo.' },
-  { key: 'aaye', title: 'Visit pe aana', what: 'Jinki visit ki date aa chuki, unme se kitne sach me dukaan aaye', dir: 'up', good: 40, bad: 20, unit: '%', list: 'came',
+  { key: 'aaye', title: 'Visit pe aana', what: 'Jinki visit ki date aa chuki, unme se kitne sach me dukaan aaye', dir: 'up', good: 40, bad: 20, unit: '%', list: 'visitCame',
     fix: 'Visit se ek din pehle aur usi subah yaad dilane ka call karo.' },
   { key: 'bikri', title: 'Bikri', what: 'Har 100 interested customer me se kitno ne maal liya', dir: 'up', good: 5, bad: 2, unit: '', list: 'sold',
     fix: 'Pehle visit ko pakka karo — dukaan aane wale hi maal lete hain.' },
@@ -312,9 +326,9 @@ export async function getHealthCard(env, s, from, to, crm, fresh) {
   const put = (k, n, d, extra) => { val[k] = Object.assign({ n, d, v: d > 0 ? pct(n, d) : null, few: d > 0 && d < MINN }, extra || {}); };
   put('phone', cs.baat.size, cs.called.size);
   put('interest', cs.intr.size, cs.baat.size);
-  const planned = new Set(vIn.filter(v => R.inR(v.planDk) && v.planDk <= today).map(v => v.lead));
-  put('visitTay', planned.size, cs.intr.size);
-  put('aaye', uniqLeads(vIn, 'cameDk', R.inR), planned.size);
+  const tay = visitTaySet(C, R, crm, cs.intr), VD = visitDueSets(C, R, crm, today);
+  put('visitTay', tay.size, cs.intr.size);
+  put('aaye', VD.came.size, VD.due.size);
   put('bikri', uniqLeads(vIn, 'soldDk', R.inR), cs.intr.size);
   const chalu = L.filter(r => !r.closed);
   put('late', chalu.filter(r => ageBucket(r, nowMs) >= 0).length, chalu.length);
@@ -338,7 +352,7 @@ export async function getHealthCard(env, s, from, to, crm, fresh) {
     const workDays = [...days].filter(d => d >= o.firstDk).reduce((a, d) => a + (d === today ? todayFrac : 1), 0) || 1;
     const tot = [...o.day.values()].reduce((a, x) => a + x.size, 0);
     const avg = Math.round(tot / workDays), t = targetFor(target, c) || 60;
-    return { crm: c, avg, target: t, ratio: Math.round(avg * 100 / t), days: workDays, callDays: o.day.size };
+    return { crm: c, avg, target: t, ratio: Math.round(avg * 100 / t), days: workDays, callDays: o.day.size, tot, todayN: o.day.has(today) ? o.day.get(today).size : 0 };
   }).filter(r => r.callDays >= Math.min(3, days.size)).sort((a, b) => a.ratio - b.ratio); // lambe time me 1-2 din hi call kiya (naya / test) = gina nahi; 1-2 din ke filter pe sab gine
   val.calls = { v: crmRows.length ? crmRows[0].ratio : null, rows: crmRows, partToday: days.has(today) && todayFrac < 1, targetSet: !!(target.all || Object.keys(target.crm).length) };
 
@@ -414,6 +428,8 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
       ids = C.recs.filter(r => R.inR(r.cdk) && r.creator.name === a1 && (f === 'created' || (f === 'pinEmpty' ? !r.pin : r[f])));
       flag = r => [r.prodBad ? 'Product khaali / "...."' : '', r.cityBad ? 'City khaali / "...."' : r.cityState ? 'City me sirf state' : '', !r.pin ? 'Pincode nahi' : '', r.nameBad ? 'Naam nahi' : ''].filter(Boolean).join(' · ');
       break; }
+    case 'visitTay': ids = visitTaySet(C, R, crm, callStats(C, R, crm).intr); break;
+    case 'visitCame': ids = visitDueSets(C, R, crm, today).came; break;
     case 'visitPlan': ids = new Set(C.visits.filter(v => (!crm || v.crm === crm) && R.inR(v.planDk) && v.planDk <= today).map(v => v.lead)); break;
     case 'visitOld': ids = new Set(C.visits.filter(v => (!crm || v.crm === crm) && v.open && v.planDk && v.planDk < today).map(v => v.lead));
       flag = r => { const v = C.visits.filter(x => x.lead === r.id && x.open && x.planDk && x.planDk < today).map(x => x.planDk).sort().pop(); return v ? 'Visit ki date thi: ' + v + ' — update nahi hua' : ''; }; break;
