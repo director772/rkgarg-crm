@@ -45,7 +45,7 @@ await sync({ op: 'append', table: 'CallLog', headers: ['ID', 'LeadID', 'CallDate
   ['c2', 'C', past, 'Catalogue Sent', 'advance dega, cod nahi', 'Khushi', 'khushi', past],
   ['c3', 'E', past, 'Interested', 'COD only', 'Ananya', 'ananya', past]] });
 const s1 = (await call('searchEverywhere', { token: tok, args: ['cod'] })).result;
-check(s1.total === 2 && s1.items.map(x => x.id).sort().join() === 'B,C' && !s1.canDownload, 'Khushi: "cod" call note me 2 (Ananya wala nahi), download nahi: ' + s1.items.map(x => x.id));
+check(s1.total === 2 && s1.items.map(x => x.id).sort().join() === 'B,C' && s1.canDownload, 'Khushi: "cod" call note me 2 (Ananya wala nahi), apne wale download: ' + s1.items.map(x => x.id));
 check(/call \/ visit note/.test(s1.items[0].found) && s1.items[0].notes.length === 1, 'kahan mila + note dikhaya');
 const s2 = (await call('searchEverywhere', { token: tok, args: ['COD  jaipur'] })).result;
 check(s2.total === 1 && s2.items[0].id === 'B', 'do shabd: dono wale hi (B)');
