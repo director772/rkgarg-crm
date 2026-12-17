@@ -1167,20 +1167,20 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
       (onCall?' · '+onCall+' lead CRM ne customer se baat karte waqt khud banaye (inki der 0 hai, isliye alag dikhaye)':'')+' · 10 baje se pehle aaya lead 10 baje se gina</div>'+
       '<div class="tdBk">'+TD_B.map((lab,i)=>'<button type="button" class="tdBkI" data-td-list="bk'+i+'"'+(bk[i]?'':' disabled')+'><i style="background:'+TD_BC[i]+'"></i><span>'+lab+'</span><b>'+bk[i]+'</b></button>').join('')+'</div>';
     // 3) Calls: naye vs purane customer
-    h+='<h3 class="tdH">3. '+esc(dl)+' ki saari calls — naye aur purane customer</h3><div class="tdGrid">'+
+    h+='<h3 class="tdH">3. '+esc(dl)+' ki saari calls</h3><div class="tdGrid">'+
       tile('big',T.entries,'Kul call hui',T.cust+' alag customer ko')+
-      tile('',SP.nayeCust+' → '+SP.nayeBaat,'Pehli baar call → baat hui',(SP.nayeCust?ohPct(SP.nayeBaat,SP.nayeCust)+'% se baat hui':'—')+' · purane bina-call lead bhi isme')+
-      tile('',SP.purCust+' → '+SP.purBaat,'Follow-up call → baat hui',(SP.purCust?ohPct(SP.purBaat,SP.purCust)+'% se baat hui':'—')+' · pehle bhi call ho chuki')+
+      tile('g',T.conn,'Baat hui',T.cust?ohPct(T.conn,T.cust)+'% ne phone uthaya':'—')+
+      tile('r',T.rnr,'Phone nahi uthaya',T.cust?ohPct(T.rnr,T.cust)+'% customer':'—')+
       tile('g',T.int+' / '+T.visit,'Interested / Visit tay',T.came+' dukaan aaye · '+T.sold+' ne maal liya')+'</div>'+
       (nl.length?'<div class="tdSrc"><span class="small" style="font-weight:800">Naye lead kisne daale / kahan se aaye:</span>'+Object.entries(bySrc).sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<i>'+esc(k)+': '+n+'</i>').join('')+'</div>':'');
     // 4) CRM wise
     const pc=c=>K?(pendBy.get(c)||0):'…';
-    if(rows.length)h+='<h3 class="tdH">4. CRM wise</h3><div style="overflow-x:auto"><table class="lvTable tdTbl"><thead><tr><th>CRM</th><th>Kul call</th><th>Pehli baar call<br><small>call → baat</small></th><th>Follow-up call<br><small>call → baat</small></th><th>Interested</th><th>Visit tay</th><th>Pehli call baaki<br><small>iske paas, abhi</small></th><th>Aakhri call</th></tr></thead><tbody>'+
-      rows.map(r=>{const p=pc(r.crm);return '<tr><td><b>'+esc(r.crm)+'</b></td><td><b>'+r.entries+'</b></td><td>'+r.nayeCust+' → '+r.nayeBaat+'</td><td>'+r.purCust+' → '+r.purBaat+'</td><td>'+r.int+'</td><td>'+r.visit+'</td>'+
+    if(rows.length)h+='<h3 class="tdH">4. CRM wise</h3><div style="overflow-x:auto"><table class="lvTable tdTbl"><thead><tr><th>CRM</th><th>Kul call</th><th>Baat hui</th><th>Interested</th><th>Visit tay</th><th>Pehli call baaki<br><small>iske paas, abhi</small></th><th>Aakhri call</th></tr></thead><tbody>'+
+      rows.map(r=>{const p=pc(r.crm);return '<tr><td><b>'+esc(r.crm)+'</b></td><td><b>'+r.entries+'</b></td><td>'+r.conn+'</td><td>'+r.int+'</td><td>'+r.visit+'</td>'+
         '<td>'+(p&&p!=='…'?anBtn('freshCrm',r.crm,'<b style="color:#b91c1c">'+p+'</b> ›','linkBtn',r.crm+' — pehli call baaki'):p)+'</td>'+
         '<td>'+(r.last?lvTime(r.last)+(d.isToday&&now-Date.parse(r.last)>30*60000?' <small style="color:#b91c1c">('+lvAgo(now-Date.parse(r.last))+' se call nahi)</small>':''):'<small style="color:#b91c1c">'+(d.isToday?'aaj call nahi ki':'call nahi ki')+'</small>')+'</td></tr>';}).join('')+
-      '<tr class="lvTot"><td>Sab milake</td><td>'+T.entries+'</td><td>'+SP.nayeCust+' → '+SP.nayeBaat+'</td><td>'+SP.purCust+' → '+SP.purBaat+'</td><td>'+T.int+'</td><td>'+T.visit+'</td><td>'+(K?K.fresh:'…')+'</td><td></td></tr></tbody></table></div>'+
-      '<p class="help" style="margin:6px 2px 0">Pehli baar call = jis customer ko '+esc(dw)+' zindagi me pehli baar call hui. Follow-up = jisko pehle bhi call ho chuki. Baat hui = phone utha. Pehli call baaki = is CRM ke naam ke wo customer jinko abhi tak ek bhi call nahi hui.</p>';
+      '<tr class="lvTot"><td>Sab milake</td><td>'+T.entries+'</td><td>'+T.conn+'</td><td>'+T.int+'</td><td>'+T.visit+'</td><td>'+(K?K.fresh:'…')+'</td><td></td></tr></tbody></table></div>'+
+      '<p class="help" style="margin:6px 2px 0">Kul call = kitni baar call lagayi. Baat hui = kitne customer ne phone uthaya. Pehli call baaki = is CRM ke naam ke wo customer jinko abhi tak ek bhi call nahi hui.</p>';
     h+='</section>';const kept=ohDrillSave(box);box.innerHTML=h;if(kept)ohDrillRestore();}
   const TD_LIST={all:['Naye lead','Ye customer {d} CRM me jude. Har ek ke neeche likha hai kab aaya, kisne daala aur pehli call kab hui.',()=>true],
     called:['Naye lead jinko call ho gayi','{D} aaye naye lead jinko kam se kam ek call ho gayi.',x=>!!x.f],
