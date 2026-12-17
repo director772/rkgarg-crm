@@ -185,6 +185,12 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
     dueToday: L.filter(r => !r.closed && ok(r.next) && r.next > nowMs && dayKey(r.next) === today).length,
     fresh: L.filter(r => r.pool).length
   };
+  { // Pehli call baaki — CRM wise, aur apne aap aaye lead (Sheet / WhatsApp) me kitno ko call ho chuki
+    const by = new Map(); L.forEach(r => { if (r.pool) by.set(r.crm, (by.get(r.crm) || 0) + 1); });
+    kpi.freshBy = [...by].map(([c, n]) => ({ crm: c, n })).sort((x, y) => y.n - x.n);
+    const A = L.filter(r => r.creator.kind === 'auto');
+    kpi.auto = { tot: A.length, called: A.filter(r => Number.isFinite(r.firstAt) || ok(r.last)).length, pending: A.filter(r => r.pool).length };
+  }
 
   // 2) Mahine ka trend (12 mahine)
   const months = [];
@@ -433,6 +439,9 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
     case 'late': ids = C.recs.filter(r => mine(r) && ageBucket(r, nowMs) >= 0); flag = r => 'Late: ' + lateText(nowMs - r.next); break;
     case 'dueToday': ids = C.recs.filter(r => mine(r) && !r.closed && ok(r.next) && r.next > nowMs && dayKey(r.next) === today); break;
     case 'fresh': ids = C.recs.filter(r => mine(r) && r.pool); break;
+    case 'freshCrm': ids = C.recs.filter(r => mine(r) && r.pool && r.crm === a1); break;
+    case 'autoCalled': ids = C.recs.filter(r => mine(r) && r.creator.kind === 'auto' && (Number.isFinite(r.firstAt) || ok(r.last))); break;
+    case 'autoFresh': ids = C.recs.filter(r => mine(r) && r.creator.kind === 'auto' && r.pool); break;
     case 'source': ids = C.recs.filter(r => coh(r) && r.src === a1); break;
     case 'product': ids = C.recs.filter(r => coh(r) && r.prod === a1); break;
     case 'city': ids = C.recs.filter(r => coh(r) && r.city === a1); break;
