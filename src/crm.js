@@ -99,11 +99,19 @@ function bucket(lead, now) {
  * apni baari wale khatam ho jaayein to CRM doosron ke naye customer bhi le sakti hai — jo pehle call kare, uska.
  */
 const AUTO_POOL_SQL = "Status<>'closed' AND COALESCE(LastCallAt,'')='' AND COALESCE(NextFollowupAt,'')='' AND CreatedBy IN ('Sheet: Meta Form','WhatsApp Ad')";
-async function turnCallers(db) {
+// Baari sirf unki jo sach me call kar rahi hai: login chalu + pichhle 4 din me kam se kam 1 call.
+// (Jaise Dimpy — login hai par call nahi karti — use naye lead nahi; wo call karna shuru kare to apne aap wapas.)
+// Sab chhutti pe hon (kisi ki call nahi) to login wale sab gine.
+const TURN_ACTIVE_DAYS = 4;
+async function turnCallers(db, now = new Date()) {
   const team = await activeTeam(db);
   const users = await all(db, "SELECT TeamMemberName FROM Users WHERE Role='CRM' AND Active=1");
   const can = new Set(users.map(u => String(u.TeamMemberName || '')));
-  return team.filter(t => can.has(t));
+  const withLogin = team.filter(t => can.has(t));
+  const since = new Date(now.getTime() - TURN_ACTIVE_DAYS * 86400000).toISOString();
+  const recent = new Set((await all(db, 'SELECT DISTINCT CRM FROM CallLog WHERE CallDate >= ?', since)).map(r => String(r.CRM || '')));
+  const working = withLogin.filter(t => recent.has(t));
+  return working.length ? working : withLogin;
 }
 export async function turnPicker(db) {
   const callers = await turnCallers(db);
@@ -126,7 +134,7 @@ export async function turnPicker(db) {
  * Sirf tab likhta hai jab farak 1 se zyada ho — warna koi likhai nahi.
  */
 export async function rebalanceAutoPool(db, now = new Date()) {
-  const callers = await turnCallers(db);
+  const callers = await turnCallers(db, now);
   if (!callers.length) return 0;
   const rows = await all(db, 'SELECT ID, CRM, CreatedAt FROM Leads WHERE ' + AUTO_POOL_SQL);
   if (!rows.length) return 0;
@@ -266,8 +274,10 @@ export async function getNextLead(env, s) {
   if (!s.teamMemberName) fail('This login is not linked to a CRM team member. Use the Owner Dashboard.');
   return (await myQueue(env.DB, s, await new Run(env).leads(), new Date()))[0] || null;
 }
+let lastRebalance = 0;
 export async function getMyCallsData(env, s) {
   const started = Date.now(), r = new Run(env), now = new Date();
+  if (started - lastRebalance > 10 * 60000) { lastRebalance = started; try { await rebalanceAutoPool(env.DB, now); } catch (e) { console.error('rebalance', e && e.stack || e); } }
   const [leads, logs, users] = await Promise.all([r.leads(), r.todayCallRows(now), r.userRows()]);
   const list = await myQueue(env.DB, s, leads, now);
   const c = callsToday(logs, users, now);

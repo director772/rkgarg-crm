@@ -65,5 +65,15 @@ const ver = env.DB.db.prepare('SELECT SUM(RowVersion) AS v FROM Leads').get().v;
 await send([row('l:10', 'p:+919811111120')]);
 check(Math.abs(cnt('Khushi') - cnt('Ananya')) <= 1, 'naya lead bhi kam wale ko');
 
+// Jo CRM call nahi karti (pichhle 4 din me 0 call) use baari nahi; uske bina-call lead baaki me bant jaate hain
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Users', headers: ['Username', 'PasswordHash', 'Salt', 'DisplayName', 'Role', 'TeamMemberName', 'Active'], rows: [['dimpy', 'x', 's', 'Dimpy', 'CRM', 'Dimpy', true]] });
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Team', headers: ['Name', 'Active'], rows: [['Dimpy', true]] });
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'CallLog', headers: ['ID', 'LeadID', 'CallDate', 'Response', 'CRM', 'CreatedAt'], rows: [['cl1', 'x1', new Date().toISOString(), 'Not Picked', 'Khushi', new Date().toISOString()], ['cl2', 'x2', new Date().toISOString(), 'Not Picked', 'Ananya', new Date().toISOString()], ['cl3', 'x3', ago(24 * 10), 'Not Picked', 'Dimpy', ago(24 * 10)]] });
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'CRM', 'Status', 'Disposition', 'Score', 'CreatedAt', 'CreatedBy', 'RowVersion'],
+  rows: [1, 2, 3, 4].map(i => ['D' + i, 'Dimpy ka ' + i, '98400000' + String(i).padStart(2, '0'), 'Dimpy', 'fresh', 'Yet To Call', 10, ago(i), 'Sheet: Meta Form', 1]) });
+await send([row('l:11', 'p:+919811111121')]);
+check(cnt('Dimpy') === 0 && lead('9811111121').CRM !== 'Dimpy', 'Dimpy (10 din se call nahi) ko naya nahi, uske 4 bina-call lead baaki me: Dimpy ' + cnt('Dimpy') + ' · Khushi ' + cnt('Khushi') + ' · Ananya ' + cnt('Ananya'));
+check(Math.abs(cnt('Khushi') - cnt('Ananya')) <= 1, 'Khushi / Ananya barabar');
+
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);
