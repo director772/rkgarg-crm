@@ -62,6 +62,7 @@ const WITH_SESSION = {
   createLeadAndCall: crm.createLeadAndCall,
   updateLead: crm.updateLead,
   saveCallOutcome: crm.saveCallOutcome,
+  setLeadCold: crm.setLeadCold,
   saveLegacyDetailsAndCall: crm.saveLegacyDetailsAndCall,
   saveCustomerVisit: crm.saveCustomerVisit,
   analyzeBulkUpload: legacy.analyzeBulkUpload,
@@ -110,7 +111,7 @@ export async function handle(request, env, name) {
       const session = await auth.requireSession(env, body.token);
       result = await WITH_SESSION[name](env, session, ...(Array.isArray(body.args) ? body.args : []));
       // Kuch save hua → Analysis ka 60 sec wala yaad kiya data hatao, agli baar taaza aaye.
-      if (/^(save|create|update|resolve|approve|adminCreate|adminRemove|setCallTarget)/.test(name)) analysis.forgetAnalysis();
+      if (/^(save|create|update|resolve|approve|adminCreate|adminRemove|setCallTarget|setLeadCold)/.test(name)) analysis.forgetAnalysis();
     } else return json({ ok: false, error: 'Unknown action: ' + name }, 404);
     return json({ ok: true, result: result === undefined ? null : result });
   } catch (e) {

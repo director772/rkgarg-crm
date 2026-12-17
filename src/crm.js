@@ -170,13 +170,17 @@ const takenMessage = crm => 'Ye customer ab ' + (crm || 'kisi aur CRM') + ' ke p
 
 // Alag list: jinka aakhri jawab "Interested" ya "Catalogue Sent" hai (band customer nahi) — CRM ko baar baar dhoondna na pade.
 const RESP_LIST = { intr: 'Interested', cat: 'Catalogue Sent' };
+/** ❄ Cold: CRM ne customer ko abhi ke liye side me rakha (kisi list me nahi aata). Status 'closed' + NextActionType 'Cold'. "Chalu karo" se wapas. */
+export const COLD_ACTION = 'Cold';
+export const isColdLead = l => l.status === 'closed' && l.nextActionType === COLD_ACTION;
 const respList = l => l.status === 'closed' ? '' : l.disposition === RESP_LIST.intr ? 'intr' : l.disposition === RESP_LIST.cat ? 'cat' : '';
 function summary(s, leads, calls, now) {
   const out = { done: s.role === 'Owner' ? calls.total : (calls.byCrm[s.teamMemberName] || 0), doneCalls: s.role === 'Owner' ? (calls.entries || 0) : ((calls.entriesByCrm || {})[s.teamMemberName] || 0), fresh: 0, due: 0, overdue: 0, upcoming: 0, unscheduled: 0,
-    intr: 0, cat: 0, intrDue: 0, catDue: 0 };
+    intr: 0, cat: 0, intrDue: 0, catDue: 0, cold: 0 };
   leads.forEach(l => {
     if (!visibleTo(s, l)) return; const b = bucket(l, now); if (b) out[b]++;
     const k = respList(l); if (k) { out[k]++; if (b === 'overdue') out[k + 'Due']++; }
+    if (isColdLead(l)) out.cold++;
   });
   return out;
 }
@@ -388,7 +392,7 @@ export async function resetCaches(env, s) { requireOwner(s); return 'Caches clea
 
 export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
   const labels = { done: 'Customers called today', fresh: 'First call pending', due: 'Later today', overdue: 'Overdue / due now', upcoming: 'After today', unscheduled: 'Follow-up missing',
-    intr: 'Interested customers', cat: 'Catalogue bheja' };
+    intr: 'Interested customers', cat: 'Catalogue bheja', cold: 'Cold me rakhe customer' };
   if (typeof bucketName !== 'string' || !Object.prototype.hasOwnProperty.call(labels, bucketName)) fail('Select a valid queue card.');
   offset = offset == null ? 0 : Number(offset); limit = limit == null ? 25 : Number(limit);
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail('Invalid page. Refresh the list and retry.');
@@ -407,6 +411,8 @@ export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
       }
       return Object.assign({}, lead, { canAccess: true });
     });
+  } else if (bucketName === 'cold') {
+    items = leads.filter(l => isColdLead(l) && (s.role === 'Owner' || l.crm === s.teamMemberName)).map(l => Object.assign({}, l, { canAccess: true }));
   } else if (bucketName === 'intr' || bucketName === 'cat') {
     items = leads.filter(l => visibleTo(s, l) && respList(l) === bucketName).map(l => Object.assign({}, l, { canAccess: true }));
   } else {
@@ -421,6 +427,7 @@ export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
     else if (bucketName === 'overdue') d = new Date(b.nextFollowupAt).getTime() - new Date(a.nextFollowupAt).getTime();
     else if (['due', 'upcoming'].includes(bucketName)) d = new Date(a.nextFollowupAt).getTime() - new Date(b.nextFollowupAt).getTime();
     else if (bucketName === 'done') d = (Date.parse(b.lastCallAt) || 0) - (Date.parse(a.lastCallAt) || 0);
+    else if (bucketName === 'cold') d = (Date.parse(b.lastCallAt) || 0) - (Date.parse(a.lastCallAt) || 0);
     else d = (Number(b.score) || 0) - (Number(a.score) || 0);
     return d || String(a.id).localeCompare(String(b.id));
   });
@@ -1200,6 +1207,39 @@ async function callSave(env, s, x, requestId, action, details) {
         return conflictResult(latest);
       },
       onDuplicate: details ? async () => duplicateResult(s, await leadByMobile(db, details.mobile)) : null };
+  });
+}
+/**
+ * ❄ Cold me daalo / ✅ Chalu karo.
+ * Cold: customer kisi call list me nahi aata (follow-up hat jata hai). CRM apne customer (ya naya bina-call customer) ko; owner kisi ko bhi.
+ * Chalu: pehle call hui ho to aaj ki follow-up (turant CRM ki list me), warna wapas "pehli call baaki" me.
+ * Customer khud dobara form / WhatsApp bhare, ya CRM uski call save kare, to wo apne aap chalu ho jata hai.
+ */
+export async function setLeadCold(env, s, payload, requestId) {
+  const db = env.DB, cold = !!(payload && payload.cold), x = { leadId: String((payload && payload.leadId) || ''), version: Number(payload && payload.knownRowVersion), cold };
+  if (!x.leadId) fail('Missing lead.');
+  requireVersion(x);
+  return operation(env, s, cold ? 'COLD_ON' : 'COLD_OFF', requestId, x, async () => {
+    const row = await leadById(db, x.leadId);
+    if (!row) fail('Lead not found.');
+    const pool = isPoolRow(row);
+    if (s.role === 'CRM' && row.CRM !== s.teamMemberName && !pool) fail(takenMessage(row.CRM));
+    requireLeadAccess(s, row.CRM, pool);
+    if (Number(row.RowVersion) !== x.version) return { early: conflictResult(row) };
+    const isCold = String(row.Status || '') === 'closed' && String(row.NextActionType || '') === COLD_ACTION;
+    if (cold && String(row.Status || '') === 'closed' && !isCold) fail('Ye customer pehle se band hai (No Requirement) — cold me daalne ki zarurat nahi.');
+    if (!cold && !isCold) fail('Ye customer cold me nahi hai.');
+    const stamp = new Date().toISOString(), before = pick(row);
+    const after = Object.assign({}, before, { LastUpdatedAt: stamp, LastUpdatedBy: s.username, RowVersion: Number(before.RowVersion) + 1 });
+    if (cold) Object.assign(after, { Status: 'closed', NextActionType: COLD_ACTION, NextFollowupAt: '', CRM: pool && s.teamMemberName ? s.teamMemberName : before.CRM });
+    else if (before.LastCallAt) Object.assign(after, { Status: 'callback', NextActionType: 'Call', NextFollowupAt: stamp });
+    else Object.assign(after, { Status: 'fresh', NextActionType: '', NextFollowupAt: '' });
+    return {
+      result: { success: true, leadId: x.leadId, cold },
+      statements: [...leadUpdate(db, before, after, requestId), stmt(db, 'DELETE FROM LeadClaims WHERE LeadID=?', x.leadId),
+        auditStmt(db, s.username, cold ? 'COLD_ON' : 'COLD_OFF', 'Lead', x.leadId, { rowVersion: after.RowVersion, requestId, crm: after.CRM }, stamp)],
+      onConflict: async () => conflictResult(await leadById(db, x.leadId))
+    };
   });
 }
 export async function saveCallOutcome(env, s, payload, requestId) {

@@ -27,12 +27,14 @@ const meaningful = v => { const s = String(v || '').replace(/\s+/g, ' ').trim();
 /* ---------------- Ek baar padhna (60 sec yaad) ---------------- */
 let CORE = null; // { at, p }
 
+/** Itni baar lagatar Not Picked = 'cold karne layak' list me */
+const NP_MANY = 4;
 async function readCore(db) {
   const now = Date.now();
   // Call lines: pichhle 13 mahine (trend 12 mahine + is mahine). Isse purani call nahi padhte.
   const since = new Date(Date.UTC(new Date(now + IST).getUTCFullYear(), new Date(now + IST).getUTCMonth() - 12, 1) - IST).toISOString();
   const [leads, calls, visits, team, users] = await Promise.all([
-    all(db, 'SELECT ID, Name, Mobile, CRM, Source, Product, City, State, Pincode, Disposition, Status, LastCallAt, NextFollowupAt, CreatedAt, CreatedBy, Note FROM Leads'),
+    all(db, 'SELECT ID, Name, Mobile, CRM, Source, Product, City, State, Pincode, Disposition, Status, NextActionType, LastCallAt, NextFollowupAt, CreatedAt, CreatedBy, Note FROM Leads'),
     all(db, 'SELECT LeadID, CallDate, Response, CRM, CreatedBy FROM CallLog WHERE CallDate >= ?', since),
     all(db, 'SELECT LeadID, CRM, Status, PlannedDate, ActualAt, UpdatedAt FROM Visits'),
     activeTeam(db),
@@ -48,14 +50,18 @@ async function readCore(db) {
       cameDk: ['Done', 'Converted'].includes(v.Status) ? (ok(act) ? dayKey(act) : ok(upd) ? dayKey(upd) : '') : '',
       soldDk: v.Status === 'Converted' && ok(upd) ? dayKey(upd) : '' };
   });
-  const byLead = new Map();
+  const byLead = new Map(), lastResp = new Map();
   const cl = [];
   calls.forEach(c => {
     const t = toMs(c.CallDate); if (!ok(t)) return;
     const x = { lead: String(c.LeadID || ''), t, dk: dayKey(t), resp: String(c.Response || ''), crm: String(c.CRM || '').trim() || '(khaali)', by: String(c.CreatedBy || '').trim() };
     cl.push(x);
     const f = byLead.get(x.lead); if (!f || t < f.t) byLead.set(x.lead, x);
+    const lr = lastResp.get(x.lead); (lr || lastResp.set(x.lead, []).get(x.lead)).push(x);
   });
+  // Lagatar kitni baar phone nahi uthaya (aakhri calls se peeche ginte hai, beech me baat hui to ruk jaate hai)
+  const npRun = new Map();
+  lastResp.forEach((a, k) => { a.sort((p, q) => q.t - p.t); let n = 0; for (const c of a) { if (c.resp.trim().toLowerCase() === 'not picked') n++; else break; } npRun.set(k, n); });
   // Lead kisne banaya: username → CRM ka naam (owner / upload alag pehchane jaate hai)
   const who = new Map(users.map(u => [String(u.Username || '').trim().toLowerCase(), { name: String(u.TeamMemberName || u.DisplayName || u.Username || '').trim(), owner: u.Role === 'Owner' }]));
   const creatorOf = (by, src) => {
@@ -88,6 +94,7 @@ async function readCore(db) {
       state: st, pin: String(l.Pincode || '').trim(), onCall, creator: creatorOf(l.CreatedBy, String(l.Source || '').trim()),
       prodBad: !pRaw, cityBad: !cRaw, cityState: onlyState, nameBad: !meaningful(l.Name),
       created, cdk: ok(created) ? dayKey(created) : '', last, next, closed,
+      cold: closed && String(l.NextActionType || '') === 'Cold', np: npRun.get(id) || 0,
       pool: !closed && !ok(last) && !ok(next),
       lvl: funnelLevel({ Disposition: l.Disposition, LastCallAt: l.LastCallAt }, vMax.get(id) || 0),
       firstAt: fc ? fc.t : NaN, firstCrm: fc ? fc.crm : ''
@@ -183,7 +190,9 @@ export async function getOwnerAnalysis(env, s, from, to, crm, cohortInRange, fre
     came: uniqLeads(vIn, 'cameDk', R.inR), sold: uniqLeads(vIn, 'soldDk', R.inR),
     late: L.filter(r => ageBucket(r, nowMs) >= 0).length,
     dueToday: L.filter(r => !r.closed && ok(r.next) && r.next > nowMs && dayKey(r.next) === today).length,
-    fresh: L.filter(r => r.pool).length
+    fresh: L.filter(r => r.pool).length,
+    cold: L.filter(r => r.cold).length,
+    npMany: L.filter(r => !r.closed && r.np >= NP_MANY).length
   };
   { // Pehli call baaki — CRM wise, aur apne aap aaye lead (Sheet / WhatsApp) me kitno ko call ho chuki
     const by = new Map(); L.forEach(r => { if (r.pool) by.set(r.crm, (by.get(r.crm) || 0) + 1); });
@@ -439,6 +448,8 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
     case 'late': ids = C.recs.filter(r => mine(r) && ageBucket(r, nowMs) >= 0); flag = r => 'Late: ' + lateText(nowMs - r.next); break;
     case 'dueToday': ids = C.recs.filter(r => mine(r) && !r.closed && ok(r.next) && r.next > nowMs && dayKey(r.next) === today); break;
     case 'fresh': ids = C.recs.filter(r => mine(r) && r.pool); break;
+    case 'cold': ids = C.recs.filter(r => mine(r) && r.cold); flag = r => 'Cold me rakha'; break;
+    case 'npMany': ids = C.recs.filter(r => mine(r) && !r.closed && r.np >= NP_MANY).sort((x, y) => y.np - x.np); flag = r => 'Lagatar ' + r.np + ' baar phone nahi uthaya'; break;
     case 'freshCrm': ids = C.recs.filter(r => mine(r) && r.pool && r.crm === a1); break;
     case 'autoCalled': ids = C.recs.filter(r => mine(r) && r.creator.kind === 'auto' && (Number.isFinite(r.firstAt) || ok(r.last))); break;
     case 'autoFresh': ids = C.recs.filter(r => mine(r) && r.creator.kind === 'auto' && r.pool); break;
