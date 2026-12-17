@@ -559,6 +559,13 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     listGoCall(lead);}
   // List se call pe jaate waqt jagah yaad rakho; wapas aane pe usi customer pe (ya wahi scroll pe) lautao — upar nahi
   function listGoCall(lead){S.listBack={bucket:S.queueBucket,offset:S.queueOffset||0,leadId:lead.id,y:window.scrollY};S.listJustSaved=null;navigate('calls',lead);window.scrollTo(0,0);}
+  // List ki jagah yaad: phone pe call ke baad browser page dobara khole to bhi wahi list, wahi jagah, wahi customer
+  function listPosSave(leadId){if(S.page!=='queueDetails'||!S.session)return;const old=readJSON('crm_listPos')||{};
+    store.set('crm_listPos',JSON.stringify({user:S.session.username,bucket:S.queueBucket,offset:S.queueOffset||0,y:window.scrollY,leadId:leadId||(old.bucket===S.queueBucket?old.leadId:'')||'',at:Date.now()}));}
+  function listPosRead(session){const p=readJSON('crm_listPos');if(!p||p.user!==session.username||Date.now()-p.at>2*3600000)return null;return p;}
+  window.addEventListener('scroll',()=>{if(S.page!=='queueDetails')return;clearTimeout(S.lpT);S.lpT=setTimeout(()=>listPosSave(),300);},{passive:true});
+  document.addEventListener('click',e=>{if(S.page!=='queueDetails')return;const t=e.target.closest&&e.target.closest('#queueList [data-crm-phone-qr],#queueList [data-profile],#queueList [data-list-call]');if(!t)return;
+    const row=t.closest('tr'),id=(row&&(row.querySelector('[data-list-call]')||row.querySelector('[data-profile]'))||{}).dataset;listPosSave(id&&(id.listCall||id.profile)||'');},true);
   function qToast(t){let el=$('qToast');if(!el){el=document.createElement('div');el.id='qToast';el.className='qToast';el.setAttribute('role','status');document.body.appendChild(el);}el.textContent=t;el.hidden=false;clearTimeout(S.qToastT);S.qToastT=setTimeout(()=>{el.hidden=true;},3500);}
   function listRestore(r){requestAnimationFrame(()=>{const b=$('queueList').querySelector('[data-list-call="'+CSS.escape(r.leadId)+'"],[data-profile="'+CSS.escape(r.leadId)+'"]'),row=b&&b.closest('tr');
     if(row){const y=row.getBoundingClientRect().top+window.scrollY-Math.max(80,window.innerHeight/3);window.scrollTo(0,Math.max(0,y));row.classList.add('qBack');setTimeout(()=>row.classList.remove('qBack'),2500);}
@@ -1052,6 +1059,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     closeDrawer();ohCloseDrill();persistCallDraft();persistNewDraft();persistEditDraft();if(S.page==='queueDetails'){nextSeq('details');S.detailsLoading=false;}
     if(S.page==='owner'&&page!=='owner'){nextSeq('callReport');S.reportLoading=false;}if(S.page==='calls'&&page!=='calls'){nextSeq('calls');S.queueLoading=false;}if(S.page==='edit'&&page!=='edit')nextSeq('edit');
     if(['owner','visits'].includes(S.page)&&page!==S.page)nextSeq('visits');
+    if(S.page==='queueDetails'&&page!=='queueDetails'&&!(page==='calls'&&S.listBack))store.remove('crm_listPos');
     S.page=page;notice('globalNotice','');document.querySelectorAll('.page').forEach(el=>el.hidden=el.id!=='page-'+page);document.querySelectorAll('.nav [data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===page));
     if(page==='visits'){mountVisits('visits');loadVisits();}if(page==='owner')loadOwnerView();if(page==='calls')loadCalls(explicitLead);if(page==='new'){loadTeam();updateNewMode();updateLocks();}if(page==='edit'&&!explicitLead)resumeEdit();if(page==='users')loadUsers();if(page==='legacy')loadLegacy();if(page==='search'&&$('globalSearch').value.trim())searchCustomers();
   }
@@ -1065,10 +1073,10 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     document.querySelectorAll('[data-owner]').forEach(el=>el.hidden=session.role!=='Owner');$('visitsNav').hidden=session.role==='Owner';$('callsNav').hidden=session.role==='Owner'&&!session.teamMemberName;$('callsTitle').textContent=session.displayName+' — My Calls';
     S.lead=null;S.response='';$('newForm').reset();$('nMode').value='call';fillNewDraft(readJSON(draftKey('newDraft')));$('editForm').reset();$('duplicateActions').hidden=true;notice('dupNotice','');
     if(boot)applyBootstrap(boot);else loadTeam();
-    navigate(S.editAttempt?'edit':session.role==='Owner'?'owner':'calls');updateNewMode();busy(false);setTimeout(prefetchScreens,2500);
+    const lp=!S.editAttempt&&listPosRead(session);if(lp)openQueueDetails(lp.bucket,lp.offset,lp);else navigate(S.editAttempt?'edit':session.role==='Owner'?'owner':'calls');updateNewMode();busy(false);setTimeout(prefetchScreens,2500);
   }
   async function login(event){event.preventDefault();const username=$('loginUser').value.trim(),password=$('loginPass').value;if(!username||!password)return;$('loginBtn').disabled=true;notice('loginNotice','Checking…','info');try{const result=await rpc('login',[username,password],true);if(!result||!result.token||!result.session)throw new Error('Invalid login response.');S.token=result.token;store.set('crm_token',S.token);enterApp(result.session);notice('loginNotice','');}catch(e){notice('loginNotice',messageOf(e),'err');}finally{$('loginBtn').disabled=false;}}
-  async function logout(){if(S.write)return;if(S.bgSaving){notice('callMessage','Save poora hone dein, phir Logout karein.','warn');return;}$('addUserForm').reset();persistCallDraft();persistNewDraft();persistEditDraft();const oldToken=S.token;S.epoch++;S.token='';S.session=null;S.lead=null;S.callAttempt=null;S.newAttempt=null;store.remove('crm_token');closeDrawer();resetUpload();$('appShell').hidden=true;$('loginScreen').hidden=false;$('loginPass').value='';notice('loginNotice','Logged out.','info');try{await rpc('logout',[oldToken],true)}catch{notice('loginNotice','Signed out of this tab. Server logout could not be confirmed.','warn');}}
+  async function logout(){if(S.write)return;if(S.bgSaving){notice('callMessage','Save poora hone dein, phir Logout karein.','warn');return;}store.remove('crm_listPos');$('addUserForm').reset();persistCallDraft();persistNewDraft();persistEditDraft();const oldToken=S.token;S.epoch++;S.token='';S.session=null;S.lead=null;S.callAttempt=null;S.newAttempt=null;store.remove('crm_token');closeDrawer();resetUpload();$('appShell').hidden=true;$('loginScreen').hidden=false;$('loginPass').value='';notice('loginNotice','Logged out.','info');try{await rpc('logout',[oldToken],true)}catch{notice('loginNotice','Signed out of this tab. Server logout could not be confirmed.','warn');}}
   $('discardEditConflictBtn').addEventListener('click',()=>{if(S.write||S.editAttempt)return;showEditConflict(null);persistEditDraft();notice('editMessage','Latest details retained. You can edit and save now.','info');});
   $('nMode').addEventListener('change',()=>{updateNewMode();persistNewDraft();});$('nResponse').addEventListener('change',()=>{updateNewMode();persistNewDraft();});
   $('callEditBtn').addEventListener('click',()=>{if(S.lead)startEdit(S.lead);});
