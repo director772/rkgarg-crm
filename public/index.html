@@ -1128,10 +1128,10 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     return (d.newLeads||[]).map(l=>{const ct=Date.parse(l.t),f=first.get(l.id)||null,by=tdBy(l,d.team),base=Math.max(ct,open);
       const onCall=!!f&&Math.abs(Date.parse(f.t)-ct)<=10*60000&&String(f.crm).toLowerCase()===by.toLowerCase();
       let wait=null,bk;if(onCall)bk=0;else if(f){wait=Math.max(0,Date.parse(f.t)-base);const m=wait/60000;bk=m<=15?1:m<=60?2:m<=180?3:4;}else{wait=Math.max(0,now-base);bk=5;}
-      const lr=last.get(l.id);return {l,f,by,onCall,wait,bk,baat:!!lr&&lr.resp!=='Not Picked',resp:lr?lr.resp:''};});}
+      const lr=last.get(l.id);return {l,f,by,onCall,wait,bk,baat:!!lr&&lr.resp!=='Not Picked',resp:lr?lr.resp:'',lt:lr?lr.t:'',lc:lr?lr.crm:''};});}
   function tdLeadRows(test,label){const d=LV.data;if(!d)return {total:0,rows:[]};
     const rows=tdNew().filter(test).sort((a,b)=>String(b.l.t).localeCompare(String(a.l.t))).map(x=>({id:x.l.id,name:x.l.name,mobile:x.l.mobile,crm:x.l.crm||'Sabke liye (pool)',
-      response:x.f?lvRespWords(x.resp):'Call nahi hui',lastCall:'',callDisplay:'',nextDisplay:'—',note:'',
+      response:x.f?lvRespWords(x.resp):'Call nahi hui',lastCall:x.lt?lvTime(x.lt)+' ('+esc0(x.lc)+')':'',callDisplay:'',nextDisplay:'—',note:'',
       flag:'Aaya: '+lvTime(x.l.t)+' · kisne daala: '+x.by+(x.onCall?' · CRM ne call karte waqt banaya':x.f?' · pehli call: '+lvTime(x.f.t)+' ('+esc0(x.f.crm)+') — '+(x.wait<60000?'turant':lvAgo(x.wait)+' baad'):' · abhi tak call nahi hui — '+lvAgo(x.wait)+' se wait')}));
     return {total:rows.length,rows};}
   const esc0=v=>String(v==null?'':v);
