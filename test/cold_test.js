@@ -52,5 +52,16 @@ check((q.queue || []).some(l => l.id === 'A'), 'A turant call list me wapas');
 r = (await call('setLeadCold', { token: tok, args: [{ leadId: 'B', knownRowVersion: 2, cold: false }, rid()] })).result;
 const sm2 = (await call('getMyQueueSummary', { token: tok, args: [] })).result;
 check(r && r.success && sm2.cold === 0 && sm2.fresh >= 1, 'B chalu → wapas pehli call baaki me');
+// band (No Requirement) customer dobara kholna
+sm = (await call('getMyQueueSummary', { token: tok, args: [] })).result;
+check(sm.band === 1, 'summary: band 1: ' + sm.band);
+li = (await call('getMyQueueDetails', { token: tok, args: ['band', 0, 25] })).result;
+check(li.total === 1 && li.items[0].id === 'D', 'Band list me D');
+r = (await call('setLeadCold', { token: tok, args: [{ leadId: 'D', knownRowVersion: 1, cold: false }, rid()] })).result;
+check(r && r.success, 'D (No Requirement) dobara khula');
+q = (await call('getMyCallsData', { token: tok, args: [] })).result;
+check((q.queue || []).some(l => l.id === 'D'), 'D turant call list me');
+const z = await call('setLeadCold', { token: tok, args: [{ leadId: 'D', knownRowVersion: 2, cold: false }, rid()] });
+check(!z.ok, 'chalu customer ko dobara kholna mana');
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);
