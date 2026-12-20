@@ -1018,10 +1018,41 @@ async function validateLead(db, x, allowUnknown, productOptional, cityOptional) 
   Object.keys(labels).forEach(k => { if (!x[k]) fail(labels[k] + ' is required.'); });
   if (!x.crm || !(await activeTeam(db)).includes(x.crm)) fail('Select an active CRM team member.');
 }
+/**
+ * Note me saaf likha ho ki phone utha hi nahi (not pick / nahi utha / switch off / no answer…) to wo call "Not Picked" hai,
+ * chahe CRM ne jawab "Call Later" chuna ho. Warna report me "baat hui" galat badh jaata hai.
+ * "busy" jaan-bujh ke nahi gina: "customer busy hai, baad me karo" me baat hui hoti hai.
+ */
+export const NOT_PICKED_NOTE = /not\s*pick|didn'?t\s*pick|did\s*not\s*pick|no\s*pick|n(a|)h?i\s*uth|nhi\s*uth|na\s*uthaya|no\s*answer|not\s*answer|switch(ed)?\s*off|not\s*reachable|unreachable|out\s*of\s*(coverage|reach)|band\s*aa\s*raha|phone\s*band|ring\s*ja\s*rahi|ring\s*ho\s*rahi|rnr\b/i;
+export function fixResponseByNote(response, note) { return response === 'Call Later' && NOT_PICKED_NOTE.test(String(note || '')) ? 'Not Picked' : response; }
+/** Ek baar (database me nishaan lagake): purani "Call Later + not pick note" wali entries ko "Not Picked" karo. */
+export async function fixNotPickedNotesOnce(db) {
+  const KEY = 'fix_np_note_v1';
+  if (await first(db, 'SELECT 1 AS x FROM Meta WHERE Key=?', KEY)) return 0;
+  const rows = await all(db, "SELECT ID, LeadID, Note, CallDate FROM CallLog WHERE Response='Call Later' AND COALESCE(Note,'')<>''");
+  const bad = rows.filter(r => NOT_PICKED_NOTE.test(String(r.Note || '')));
+  const stamp = new Date().toISOString(), list = [];
+  for (let i = 0; i < bad.length; i += 50) {
+    const ids = bad.slice(i, i + 50).map(r => r.ID);
+    list.push(stmt(db, `UPDATE CallLog SET Response='Not Picked', UpdatedAt=?, UpdatedBy='auto-fix (note: phone nahi utha)' WHERE Response='Call Later' AND ID IN (${ids.map(() => '?').join(',')})`, stamp, ...ids));
+  }
+  // Customer ka "aakhri jawab" bhi sudhro, agar uski aakhri call wahi galat wali thi
+  const leads = [...new Set(bad.map(r => r.LeadID))];
+  for (let i = 0; i < leads.length; i += 50) {
+    const ids = leads.slice(i, i + 50);
+    list.push(stmt(db, `UPDATE Leads SET Disposition='Not Picked', RowVersion=RowVersion+1, LastUpdatedAt=?, LastUpdatedBy='auto-fix' WHERE Disposition='Call Later' AND ID IN (${ids.map(() => '?').join(',')})
+      AND (SELECT Response FROM CallLog c WHERE c.LeadID=Leads.ID ORDER BY c.CallDate DESC, c.CreatedAt DESC LIMIT 1)='Not Picked'`, stamp, ...ids));
+  }
+  list.push(auditStmt(db, 'system', 'FIX_NOT_PICKED_NOTES', 'CallLog', '', { calls: bad.length, leads: leads.length }, stamp));
+  list.push(stmt(db, 'INSERT OR IGNORE INTO Meta (Key, Value) VALUES (?, ?)', KEY, JSON.stringify({ at: stamp, calls: bad.length })));
+  await db.batch(list);
+  return bad.length;
+}
 function callInput(p) {
   return { leadId: String(p.leadId || ''), version: Number(p.knownRowVersion), response: text(p.response, 'Response', 100), nextActionType: text(p.nextActionType, 'Next action', 100),
     nextFollowupAt: iso(p.nextFollowupAt, 'Next follow-up'), note: text(p.note, 'Note', 3000), callDate: iso(p.callDate, 'Call date'),
     visitDate: p.response === 'Visit Scheduled' ? String(p.visitDate || '') : '',
+    ...{ response: fixResponseByNote(text(p.response, 'Response', 100), p.note) },
     // Call ke saath pincode (purane customer): na bheja to kuch nahi badalta.
     pincode: p.pincode === undefined ? undefined : pincodeInput(p.pincode), state: p.state === undefined ? undefined : text(p.state, 'State', 80), pinCity: p.pinCity === undefined ? undefined : text(p.pinCity, 'City', 150) };
 }
