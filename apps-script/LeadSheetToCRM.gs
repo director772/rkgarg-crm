@@ -137,12 +137,17 @@ function lsSync() {
       (data.results || []).forEach(function (x) { results[x.id] = lsStatusText_(x); });
     }
 
-    // Likhne se pehle id dobara padho (beech me Meta ne upar nayi line daali ho to galat line pe na likhe)
-    const ids = sh.getRange(2, C.id + 1, sh.getLastRow() - 1, 1).getValues();
+    // Likhne se pehle id aur status dobara padho (beech me Meta ne upar nayi line daali ho to galat line pe na likhe;
+    // jo status pehle se likha hai — ❌ chhod ke — use kabhi nahi badalte)
+    const n = sh.getLastRow() - 1;
+    const ids = sh.getRange(2, C.id + 1, n, 1).getValues();
+    const sts = sh.getRange(2, stCol, n, 1).getValues();
     ids.forEach(function (r, i) {
       const id = String(r[0] || '').trim();
-      if (id && results[id]) sh.getRange(i + 2, stCol).setValue(results[id]);
+      const old = String(sts[i][0] || '');
+      if (id && results[id] && (!old || old.charAt(0) === '❌')) sh.getRange(i + 2, stCol).setValue(results[id]);
     });
+    SpreadsheetApp.flush(); // turant Sheet me — agli minute wala run ye lines dobara na bheje
     return todo.length;
   } finally {
     lock.releaseLock();

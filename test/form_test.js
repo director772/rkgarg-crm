@@ -103,7 +103,7 @@ check(lead('9850000001').Pincode === '324001' && lead('9850000001').City === 'Ko
 const hp2 = lead('9850000002');
 check(hp2.Pincode === '458118' && hp2.State === 'Madhya Pradesh' && hp2.City !== '', 'purane ka pincode khaali tha → form wala bhara (' + hp2.City + ')');
 const rh2 = await send([hi('l:h1', 'p:+919850000011')]);
-check(rh2.data.results[0].result === 'done', 'Hindi line dobara → pehle hi aa chuka');
+check(rh2.data.results[0].result === 'done' && /naya lead bana tha/.test(rh2.data.results[0].msg), 'Hindi line dobara → pehle hi aa chuka, aur batata hai naya lead bana tha');
 
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

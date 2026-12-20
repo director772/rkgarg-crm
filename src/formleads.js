@@ -27,6 +27,8 @@ const SOURCE = 'Meta Ad';
 const NEW_SCORE = 10;
 const MAX_ROWS = 100;
 const DAY = 24 * 3600 * 1000;
+// Dobara aayi line: pehli baar kya hua tha (Sheet ka status mit jaaye to bhi sahi baat dikhe)
+const DONE_WAS = { new: 'naya lead bana tha', filled: 'number pehle se tha', again: 'purana customer tha, note juda', 'skip-number': 'Indian number nahi tha' };
 
 const reply = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
@@ -148,7 +150,7 @@ export async function handleFormLeads(request, env) {
 async function oneRow(db, f, nextTurn, now) {
   if (!f.id) return { result: 'skip', msg: 'Lead id khaali' };
   const done = await first(db, 'SELECT Result, LeadID FROM FormInbox WHERE LeadgenID=?', f.id);
-  if (done) return { result: 'done', leadId: done.LeadID, msg: 'Pehle hi CRM me aa chuka' };
+  if (done) return { result: 'done', leadId: done.LeadID, msg: 'Pehle hi CRM me aa chuka' + (DONE_WAS[done.Result] ? ' — ' + DONE_WAS[done.Result] : '') };
   const stamp = new Date(now).toISOString();
   const log = (leadId, result) => insertStmt(db, 'FormInbox', { LeadgenID: f.id, Mobile: f.mobile || f.rawPhone, Name: f.name, Form: f.form, Ad: f.ad, LeadID: leadId || '', Result: result, FormTime: f.at, ReceivedAt: stamp });
   if (!f.mobile || !isValidMobile(normalizeMobile(f.mobile))) {
