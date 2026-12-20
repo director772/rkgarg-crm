@@ -436,11 +436,14 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
   const fromVisits = (f, who) => new Set(C.visits.filter(v => (!(who || crm) || v.crm === (who || crm)) && R.inR(v[f])).map(v => v.lead));
   const lvlNeed = { n: 0, called: 1, baat: 2, int: 3, came: 5, sold: 6 }[a2 || 'n'] ?? 0;
   const coh = r => mine(r) && (!cohortInRange || R.inR(r.cdk)) && r.lvl >= lvlNeed;
+  // Ek customer ko chune din me kitni baar call hui (har call entry ginti me)
+  const callTimes = (test, day) => { const n = new Map(); C.calls.forEach(c => { if ((day ? c.dk === day : R.inR(c.dk)) && test(c)) n.set(c.lead, (n.get(c.lead) || 0) + 1); });
+    return r => { const k = n.get(r.id) || 0; return k > 1 ? k + ' baar call hui' : k === 1 ? '1 baar call hui' : ''; }; };
   switch (key) {
     case 'total': ids = C.recs.filter(mine); break;
     case 'chalu': ids = C.recs.filter(r => mine(r) && !r.closed); break;
     case 'newLeads': ids = C.recs.filter(r => mine(r) && R.inR(r.cdk)); break;
-    case 'called': ids = fromCalls(() => true); break;
+    case 'called': ids = fromCalls(() => true); flag = callTimes(c => !crm || c.crm === crm); break;
     case 'baat': ids = fromCalls(c => c.resp && c.resp !== 'Not Picked'); break;
     case 'interested': ids = fromCalls(c => INT.has(c.resp)); break;
     case 'came': ids = fromVisits('cameDk'); break;
@@ -482,8 +485,8 @@ export async function getAnalysisList(env, s, key, arg, from, to, crm, cohortInR
       else if (f === 'late') { ids = L.filter(r => ageBucket(r, nowMs) >= 0); flag = r => 'Late: ' + lateText(nowMs - r.next); }
       else if (f === 'lateOld') { ids = L.filter(r => ageBucket(r, nowMs) >= 3); flag = r => 'Late: ' + lateText(nowMs - r.next); }
       else if (f === 'came') ids = fromVisits('cameDk', c); else if (f === 'sold') ids = fromVisits('soldDk', c);
-      else if (f === 'today') { const set = new Set(); C.calls.forEach(x => { if (x.dk === today && x.crm === c) set.add(x.lead); }); ids = set; }
-      else { const set = new Set(); C.calls.forEach(x => { if (R.inR(x.dk) && x.crm === c && (f === 'called' || (f === 'baat' && x.resp && x.resp !== 'Not Picked') || (f === 'interested' && INT.has(x.resp)))) set.add(x.lead); }); ids = set; }
+      else if (f === 'today') { const set = new Set(); C.calls.forEach(x => { if (x.dk === today && x.crm === c) set.add(x.lead); }); ids = set; flag = callTimes(x => x.crm === c, today); }
+      else { const set = new Set(); C.calls.forEach(x => { if (R.inR(x.dk) && x.crm === c && (f === 'called' || (f === 'baat' && x.resp && x.resp !== 'Not Picked') || (f === 'interested' && INT.has(x.resp)))) set.add(x.lead); }); ids = set; if (f === 'called') flag = callTimes(x => x.crm === c); }
       break; }
     default: fail('Ye list nahi mili. Page refresh karo.');
   }
