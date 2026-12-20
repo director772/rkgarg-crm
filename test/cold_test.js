@@ -63,5 +63,15 @@ q = (await call('getMyCallsData', { token: tok, args: [] })).result;
 check((q.queue || []).some(l => l.id === 'D'), 'D turant call list me');
 const z = await call('setLeadCold', { token: tok, args: [{ leadId: 'D', knownRowVersion: 2, cold: false }, rid()] });
 check(!z.ok, 'chalu customer ko dobara kholna mana');
+// pending visit hai aur "New visit" me Cancelled save kiya -> wahi visit cancel ho, error na aaye
+await sync({ op: 'append', table: 'Visits', headers: ['ID', 'LeadID', 'CRM', 'PlannedDate', 'Status', 'ActualAt', 'Note', 'Version', 'UpdatedAt', 'UpdatedBy'], rows: [['V1', 'A', 'Khushi', '2026-11-28', 'Planned', '', '', 1, past, 'khushi']] });
+const vr = await call('saveCustomerVisit', { token: tok, args: [{ leadId: 'A', visitId: '', version: 0, status: 'Cancelled', date: '2026-11-28', note: 'nahi aayega' }, rid()] });
+check(vr.ok && vr.result && vr.result.success, 'New visit form se Cancelled save hua: ' + JSON.stringify(vr.error || ''));
+const vv = env.DB.db ? null : null;
+const vis = (await call('getVisitDashboard', { token: tok, args: ['2026-11-01', '2026-12-31'] }));
+const vl = (vis.result && (vis.result.items || [])) || [];
+if (!vl.length) console.log(JSON.stringify(vis).slice(0, 300));
+const mine = Array.isArray(vl) ? vl.filter(v => v.leadId === 'A') : [];
+check(mine.length === 1 && mine[0].status === 'Cancelled', 'sirf ek visit, wo Cancelled: ' + JSON.stringify(mine.map(v => [v.id, v.status])));
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);

@@ -1561,6 +1561,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
   function openVisitForm(lead,visit=null){
     if(S.write)return;if(visitAttempt){notice('visitMessage','Retry the pending visit save first.','warn');return;}
     const vPage=S.session.role==='Owner'?'owner':'visits';if(S.page!==vPage)navigate(vPage);else closeDrawer();if(vPage==='owner'&&$('ownerOld'))$('ownerOld').open=true;ohCloseDrill();
+    if(!visit)visit=visitData.find(v=>v.leadId===lead.id&&(v.status==='Planned'||v.status==='Rescheduled')&&!v.legacy)||null;
     visitEditing={leadId:lead.id,visitId:visit?.legacy?'':visit?.id||'',version:visit?.version||0};
     $('visitCustomer').textContent=(visit?'Update visit: ':'New visit: ')+(lead.name||lead.mobile);
     $('vDate').value=visit?.date||'';$('vStatus').value=visit?.status==='Done'?'Converted':visit?.status||'Planned';$('vDate').disabled=visit?.status==='Done';$('vNote').value=visit?.note||'';$('visitForm').hidden=false;setTimeout(()=>{$('visitForm').scrollIntoView({behavior:'smooth',block:'center'});$('vStatus').focus({preventScroll:true});},120);

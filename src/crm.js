@@ -1266,9 +1266,13 @@ export async function saveCustomerVisit(env, s, p, requestId) {
     const row = await leadById(db, x.leadId);
     if (!row) fail('Lead not found.');
     requireLeadAccess(s, row.CRM, isPoolRow(row));
-    const old = x.visitId ? await first(db, 'SELECT * FROM Visits WHERE ID=?', x.visitId) : null;
+    // "New visit" khola par customer ki ek visit pehle se pending hai: nayi visit banane ki jagah wahi pending visit update ho
+    // (jaise Cancelled / Done / nayi date) — pehle yahan error aata tha "already has a pending visit".
+    const pending = x.visitId ? null : await first(db, "SELECT * FROM Visits WHERE LeadID=? AND Status IN ('Planned','Rescheduled') ORDER BY PlannedDate DESC LIMIT 1", x.leadId);
+    const old = x.visitId ? await first(db, 'SELECT * FROM Visits WHERE ID=?', x.visitId) : pending;
     if (x.visitId && !old) fail('Visit not found.');
-    if (old && (old.LeadID !== x.leadId || Number(old.Version) !== x.version)) fail('Visit changed. Refresh visits and reopen it.');
+    if (old && !pending && (old.LeadID !== x.leadId || Number(old.Version) !== x.version)) fail('Visit changed. Refresh visits and reopen it.');
+    if (pending && x.status === 'Planned' && x.date && x.date !== visitDay(pending.PlannedDate)) x.status = 'Rescheduled';
     if (!['Planned', 'Rescheduled', 'Done', 'Cancelled', 'Converted'].includes(x.status)) fail('Choose a visit status.');
     if (x.date) reportDate(x.date, 'Visit date');
     if (['Planned', 'Rescheduled'].includes(x.status) && !x.date) fail('Enter the confirmed visit date.');
