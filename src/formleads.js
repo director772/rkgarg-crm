@@ -15,9 +15,12 @@
 //      • Purana customer dobara form bhar ke aaya → naya nahi banta, note "Meta form se dobara aaya",
 //        aur uske CRM ki aaj ki list me aa jaata hai (band customer dobara khulta hai) — WhatsApp ad jaisa.
 //  - Videshi / galat number → chhod dete hai.
+//  - Hindi form (पूरा_नाम, डाक_कोड, राज्य, Hindi product) bhi chalta hai. Pincode (z:458118) app ki pincode list me mile
+//    to Pincode + City + State wahi se bharte hai; customer ka likha "राज्य" sirf note me (log usme shehar/pata bhi likhte hai).
 import { first, all, stmt, insertStmt, auditStmt, isUniqueFailure } from './db.js';
 import { normalizeMobile, isValidMobile, uuid, fmtDateTime } from './util.js';
 import { turnPicker, rebalanceAutoPool } from './crm.js';
+import { pinInfo } from './whatsapp.js';
 
 const WHO = 'Sheet: Meta Form';
 const SOURCE = 'Meta Ad';
@@ -53,15 +56,26 @@ export function indianMobile(v) {
   for (const part of raw.split(/[^\d+ ]+/)) { const m = one10(part.replace(/\D/g, '')); if (m) return m; }
   return '';
 }
-const PRODUCT = { denim_jeans: 'Jeans', jeans: 'Jeans', cotton_trousers: 'Cotton Trouser', formal_trousers: 'Formal Trouser', kids_jeans: 'Kids Jeans' };
-/** "denim_jeans|cotton_trousers" → "Jeans + Cotton Trouser" */
+const ALL3 = ['Jeans', 'Cotton Trouser', 'Formal Trouser'];
+const PRODUCT = { denim_jeans: 'Jeans', jeans: 'Jeans', cotton_trousers: 'Cotton Trouser', formal_trousers: 'Formal Trouser', kids_jeans: 'Kids Jeans',
+  'डेनिम_जींस': 'Jeans', 'जींस': 'Jeans', 'कॉटन_ट्राउज़र्स': 'Cotton Trouser', 'फॉर्मल_ट्राउज़र्स': 'Formal Trouser', 'किड्स_जींस': 'Kids Jeans',
+  'उपरोक्त_सभी': ALL3, all_of_the_above: ALL3, 'अभी_तय_नहीं_है': null, not_decided_yet: null };
+/** "denim_jeans|cotton_trousers" → "Jeans + Cotton Trouser"; "उपरोक्त_सभी" → teeno; "अभी_तय_नहीं_है।" → '' */
 export function productOf(v) {
-  const parts = String(v || '').split(/[|,]/).map(x => x.trim().toLowerCase()).filter(Boolean);
+  const parts = String(v || '').split(/[|,]/).map(x => x.trim().toLowerCase().replace(/[।.?!]+$/, '')).filter(Boolean);
   const out = [];
-  parts.forEach(p => { const n = PRODUCT[p] || p.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); if (!out.includes(n)) out.push(n); });
+  parts.forEach(p => {
+    const n = p in PRODUCT ? PRODUCT[p] : p.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    [].concat(n || []).forEach(x => { if (!out.includes(x)) out.push(x); });
+  });
   return out.join(' + ').slice(0, 200);
 }
-const piecesOf = v => str(v, 60).replace(/_/g, ' ').replace(/pieces?/i, 'piece').trim();
+const piecesOf = v => str(v, 60).replace(/_/g, ' ').replace(/pieces?|पीस/i, 'piece').trim();
+/** "z:458118" / "458118" → "458118"; galat ho to '' */
+export function pinOf(v) {
+  const d = String(v == null ? '' : v).replace(/^z:/i, '').replace(/\s+/g, '');
+  return /^[1-9]\d{5}$/.test(d) ? d : '';
+}
 const PLATFORM = { fb: 'Facebook', ig: 'Instagram', wa: 'WhatsApp', an: 'Audience Network', ms: 'Messenger' };
 /** Meta ka time (2026-12-13T14:37:15+05:30) → ISO UTC; galat ya aage ka ho to abhi ka time. */
 function timeOf(v, now) {
@@ -74,6 +88,9 @@ function formNote(f) {
   if (f.platform) bits.push(f.platform);
   if (f.pieces) bits.push('Kitne piece: ' + f.pieces);
   if (f.company) bits.push('Dukaan: ' + f.company);
+  if (f.rawPin && !f.pin) bits.push('Pincode (form): ' + f.rawPin);
+  else if (f.pin && !f.pinFound) bits.push('Pincode: ' + f.pin);
+  if (f.stateText) bits.push('Rajya (form): ' + f.stateText);
   if (f.email) bits.push(f.email);
   return bits.join(' · ');
 }
@@ -95,7 +112,11 @@ export function readRow(r, now) {
     ad: cleanText(g('ad_name'), 120),
     campaign: cleanText(g('campaign_name'), 120),
     form: cleanText(g('form_name'), 120),
-    platform: PLATFORM[String(g('platform')).toLowerCase()] || cleanText(g('platform'), 30)
+    platform: PLATFORM[String(g('platform')).toLowerCase()] || cleanText(g('platform'), 30),
+    pin: pinOf(g('pincode')),
+    rawPin: cleanText(String(g('pincode')).replace(/^z:/i, ''), 60),
+    stateText: cleanText(g('state'), 120),
+    pinFound: null
   };
 }
 
@@ -113,7 +134,10 @@ export async function handleFormLeads(request, env) {
   const results = [];
   for (const raw of rows) {
     const f = readRow(raw, now);
-    try { results.push(Object.assign({ id: f.id }, await oneRow(db, f, nextTurn, now))); }
+    try {
+      // Pincode app ki list me mila → City/State wahi se (galat ya list me nahi → kuch nahi bharte, sirf note)
+      if (f.pin) f.pinFound = await pinInfo(env, request, f.pin);
+      results.push(Object.assign({ id: f.id }, await oneRow(db, f, nextTurn, now))); }
     catch (e) { console.error('form-leads', e && e.stack || e); results.push({ id: f.id, result: 'error', msg: 'Server error — agli baar dobara koshish hogi' }); }
   }
   // Pehle se pade bina-call wale apne aap aaye lead bhi barabar (sirf farak ho to likhta hai)
@@ -146,8 +170,9 @@ async function oneRow(db, f, nextTurn, now) {
 
 async function create(db, f, nextTurn, stamp, log) {
   const id = uuid(), crm = nextTurn(); // sab CRM me barabar (campaign ka naam nahi dekhte)
-  const lead = { ID: id, Name: f.name || 'Meta form customer', Mobile: f.mobile, City: f.city, Source: SOURCE, Product: f.product, CRM: crm,
-    Pincode: '', State: '', Status: 'fresh', Disposition: 'Yet To Call', Score: NEW_SCORE, LastCallAt: '', NextActionType: 'Call', NextFollowupAt: '',
+  const p = f.pinFound;
+  const lead = { ID: id, Name: f.name || 'Meta form customer', Mobile: f.mobile, City: f.city || (p ? p.city : ''), Source: SOURCE, Product: f.product, CRM: crm,
+    Pincode: p ? p.pincode : '', State: p ? p.state : '', Status: 'fresh', Disposition: 'Yet To Call', Score: NEW_SCORE, LastCallAt: '', NextActionType: 'Call', NextFollowupAt: '',
     Note: formNote(f).slice(0, 3000), CreatedAt: f.at, CreatedBy: WHO, LastUpdatedAt: stamp, LastUpdatedBy: WHO, RowVersion: 1, LastReq: '' };
   await db.batch([
     insertStmt(db, 'Leads', lead),
@@ -164,6 +189,11 @@ async function existing(db, lead, f, now, stamp, log) {
   if (blank(lead.Product) && f.product) put('Product', f.product);
   if (blank(lead.City) && f.city) put('City', f.city);
   if (blank(lead.Name) && f.name) put('Name', f.name);
+  // Pincode khaali tha aur form ka pincode list me mila → pincode/state, aur city khaali ho to city bhi
+  if (blank(lead.Pincode) && f.pinFound) {
+    put('Pincode', f.pinFound.pincode); put('State', f.pinFound.state);
+    if (blank(lead.City) && !set.City && f.pinFound.city) put('City', f.pinFound.city);
+  }
   const created = Date.parse(lead.CreatedAt || ''), formT = Date.parse(f.at);
   // CRM ne yahi lead haath se daala tha (form ke aas paas bana) — sirf khaali cheezein bharo, follow-up mat chhedo.
   const sameLead = Number.isFinite(created) && Number.isFinite(formT) && Math.abs(created - formT) <= DAY;

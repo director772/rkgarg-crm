@@ -1,5 +1,6 @@
 /** ============================================================
  * RK GARG LEADS (Meta form wali Google Sheet)  →  Smart CRM, apne aap
+ * English aur Hindi (पूरा_नाम, डाक_कोड, राज्य) dono form wali Sheet me chalti hai.
  *
  * Ye script SIRF lead wali Sheet me lagti hai (Smart CRM Data wali Sheet me nahi).
  *
@@ -101,8 +102,11 @@ function lsSync() {
     const low = head.map(function (h) { return h.toLowerCase(); });
     const col = function (name) { return low.indexOf(name); };
     const like = function (word) { for (let i = 0; i < low.length; i++) if (low[i].indexOf(word) >= 0 && low[i] !== LS_STATUS_HEAD_.toLowerCase()) return i; return -1; };
-    const C = { id: col('id'), created_time: col('created_time'), full_name: col('full_name'), phone: col('phone'), city: col('city'), company_name: col('company_name'),
-      email: col('email'), ad_name: col('ad_name'), campaign_name: col('campaign_name'), form_name: col('form_name'), platform: col('platform'), product: like('product'), pieces: like('piece') };
+    // Pehla jo mile (English form ya Hindi form — dono chalte hai)
+    const pick = function () { for (let i = 0; i < arguments.length; i++) { const n = arguments[i]; const x = n.charAt(0) === '~' ? like(n.slice(1)) : col(n); if (x >= 0) return x; } return -1; };
+    const C = { id: col('id'), created_time: col('created_time'), full_name: pick('full_name', '~नाम'), phone: col('phone'), city: pick('city', '~शहर'), company_name: col('company_name'),
+      email: col('email'), ad_name: col('ad_name'), campaign_name: col('campaign_name'), form_name: col('form_name'), platform: col('platform'),
+      product: pick('~product', '~प्रोडक्ट'), pieces: pick('~piece', '~पीस'), pincode: pick('post_code', 'zip_code', '~pincode', '~डाक'), state: pick('state', '~राज्य') };
     const vals = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
     const todo = [];
     vals.forEach(function (r) {

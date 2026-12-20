@@ -136,7 +136,7 @@ export function pincodeIn(text) {
 /* ---------------- Pincode → City + State (app ke saath wali list se, database nahi) ---------------- */
 
 let PINS = null;
-async function pinInfo(env, request, pin) {
+export async function pinInfo(env, request, pin) {
   if (!pin) return null;
   try {
     if (!PINS) {

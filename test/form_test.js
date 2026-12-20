@@ -2,10 +2,12 @@
 import { D1Shim } from './d1shim.js';
 import { handle } from '../src/api.js';
 import { sha256Hex } from '../src/util.js';
-import { indianMobile, productOf } from '../src/formleads.js';
+import { indianMobile, productOf, pinOf } from '../src/formleads.js';
 
 const KEY = 'form-test-key-1234567890';
-const env = { DB: new D1Shim(new URL('../schema.sql', import.meta.url).pathname), SYNC_KEY: 'test-sync-key-1234567890', LEAD_FORM_KEY: KEY };
+import fs from 'node:fs';
+const PINCODES = JSON.parse(fs.readFileSync(new URL('../public/pincodes.json', import.meta.url), 'utf8'));
+const env = { DB: new D1Shim(new URL('../schema.sql', import.meta.url).pathname), SYNC_KEY: 'test-sync-key-1234567890', LEAD_FORM_KEY: KEY, PINCODES };
 let ok = 0, bad = 0;
 const check = (c, m) => { if (c) { ok++; console.log('ok -', m); } else { bad++; console.log('FAIL -', m); } };
 const call = async (name, body) => (await handle(new Request('https://x/api/' + name, { method: 'POST', body: JSON.stringify(body) }), env, name)).json();
@@ -74,6 +76,34 @@ await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Leads', headers: [
 await send([row('l:11', 'p:+919811111121')]);
 check(cnt('Dimpy') === 0 && lead('9811111121').CRM !== 'Dimpy', 'Dimpy (10 din se call nahi) ko naya nahi, uske 4 bina-call lead baaki me: Dimpy ' + cnt('Dimpy') + ' · Khushi ' + cnt('Khushi') + ' · Ananya ' + cnt('Ananya'));
 check(Math.abs(cnt('Khushi') - cnt('Ananya')) <= 1, 'Khushi / Ananya barabar');
+
+// Hindi form (RK GARG HINDI) — पूरा_नाम, डाक_कोड (z:458118), राज्य, Hindi product
+check(productOf('डेनिम_जींस|कॉटन_ट्राउज़र्स|फॉर्मल_ट्राउज़र्स') === 'Jeans + Cotton Trouser + Formal Trouser' && productOf('उपरोक्त_सभी') === 'Jeans + Cotton Trouser + Formal Trouser'
+  && productOf('अभी_तय_नहीं_है।') === '' && productOf('डेनिम_जींस|उपरोक्त_सभी') === 'Jeans + Cotton Trouser + Formal Trouser', 'Hindi product naam');
+check(pinOf('z:458118') === '458118' && pinOf('z:Agra') === '' && pinOf('z:22301') === '' && pinOf('458118') === '458118', 'pincode z: hata ke, sirf 6 digit');
+const hi = (id, phone, extra) => Object.assign({ id, created_time: '2026-12-18T11:00:11-05:00', full_name: 'जितेंद्र परसेंडिया', phone, product: 'उपरोक्त_सभी', pieces: '100–500_पीस',
+  pincode: 'z:458118', state: 'madya paradesh', ad_name: 'CASAOUSEL JEANS', campaign_name: 'FORMS | 16.12.26', form_name: 'RK GARG HINDI 18.12.26', platform: 'fb' }, extra || {});
+await call('sync', { key: env.SYNC_KEY, op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'City', 'Source', 'Product', 'CRM', 'Status', 'Disposition', 'Score', 'LastCallAt', 'NextActionType', 'NextFollowupAt', 'Note', 'CreatedAt', 'RowVersion', 'Pincode', 'State'],
+  rows: [['HP1', 'Pin wala', '9850000001', 'Kota', 'Meta Ad', 'Jeans', 'Ananya', 'callback', 'Call Later', 8, old, 'Call', '', '', old, 1, '324001', 'Rajasthan'],
+         ['HP2', 'Bina pin', '9850000002', '', 'Meta Ad', 'Jeans', 'Ananya', 'callback', 'Call Later', 8, old, 'Call', '', '', old, 1, '', '']] });
+const rh = await send([hi('l:h1', 'p:+919850000011'), hi('l:h2', 'p:+919850000012', { pincode: 'z:Agra', state: 'up', product: 'अभी_तय_नहीं_है।', pieces: '_1,000+_pieces' }),
+  hi('l:h3', 'p:+919850000013', { pincode: 'z:999999' }), hi('l:h4', 'p:+919850000001'), hi('l:h5', 'p:+919850000002')]);
+const H = Object.fromEntries(rh.data.results.map(x => [x.id, x]));
+const h1 = lead('9850000011');
+check(H['l:h1'].result === 'new' && h1.Name === 'जितेंद्र परसेंडिया' && h1.Product === 'Jeans + Cotton Trouser + Formal Trouser' && h1.Pincode === '458118' && h1.City && h1.State === 'Madhya Pradesh',
+  'Hindi naya lead: naam, teeno product, pincode se city/state (' + h1.City + ', ' + h1.State + ')');
+check(/Kitne piece: 100–500 piece/.test(h1.Note) && /Rajya \(form\): madya paradesh/.test(h1.Note) && !/Pincode/.test(h1.Note), 'note: piece, likha hua rajya; pincode mil gaya to note me nahi');
+check(Date.parse(h1.CreatedAt) === Date.parse('2026-12-18T16:00:11Z'), 'form time (-05:00) sahi padha');
+const h2 = lead('9850000012');
+check(H['l:h2'].result === 'new' && h2.Product === '' && h2.Pincode === '' && h2.State === '' && h2.City === '' && /Pincode \(form\): Agra/.test(h2.Note) && /Kitne piece: 1,000\+ piece/.test(h2.Note),
+  'galat pincode (Agra) → kuch nahi bhara, note me; "abhi tay nahi" → product khaali; 1,000+ piece');
+const h3 = lead('9850000013');
+check(h3.Pincode === '' && h3.State === '' && /Pincode: 999999/.test(h3.Note), 'list me na mila pincode → bhara nahi, note me');
+check(lead('9850000001').Pincode === '324001' && lead('9850000001').City === 'Kota' && lead('9850000001').State === 'Rajasthan', 'purane ka pincode pehle se tha → nahi badla');
+const hp2 = lead('9850000002');
+check(hp2.Pincode === '458118' && hp2.State === 'Madhya Pradesh' && hp2.City !== '', 'purane ka pincode khaali tha → form wala bhara (' + hp2.City + ')');
+const rh2 = await send([hi('l:h1', 'p:+919850000011')]);
+check(rh2.data.results[0].result === 'done', 'Hindi line dobara → pehle hi aa chuka');
 
 console.log(`\n${ok} passed, ${bad} failed`);
 if (bad) process.exit(1);
