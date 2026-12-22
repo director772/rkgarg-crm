@@ -1132,6 +1132,21 @@ async function visitPlan(db, call, leadId, crm, user, stamp) {
   const { ID, ...rest } = visit;
   return [updateStmt(db, 'Visits', rest, 'ID=? AND Version=?', ID, Number(old.Version)), guardStmt(db, 'EXISTS (SELECT 1 FROM Visits WHERE ID=? AND Version=? AND UpdatedAt=?)', ID, visit.Version, stamp)];
 }
+/** Wapas pehle jaisa: 22-Dec ko thodi der jo visits "Apne aap" Cancelled hui thi, unhe phir se pending (Planned) karo, note wapas. Ek baar. */
+export async function undoStaleVisitsOnce(db) {
+  const KEY = 'undo_stale_visits_v1';
+  if (await first(db, 'SELECT 1 AS x FROM Meta WHERE Key=?', KEY)) return 0;
+  const rows = await all(db, "SELECT ID, Note, Version FROM Visits WHERE Status='Cancelled' AND (Note LIKE 'Apne aap: visit date (%' OR Note LIKE 'Apne aap band: customer ne mana kiya%')");
+  const stamp = new Date().toISOString(), list = [];
+  for (const v of rows) {
+    const n = String(v.Note || ''), i = n.indexOf(' · ');
+    list.push(updateStmt(db, 'Visits', { Status: 'Planned', Note: i >= 0 ? n.slice(i + 3) : '', Version: Number(v.Version) + 1, UpdatedAt: stamp, UpdatedBy: 'auto-undo' }, 'ID=? AND Version=?', v.ID, Number(v.Version)));
+  }
+  list.push(auditStmt(db, 'system', 'UNDO_STALE_VISITS', 'Visits', '', { visits: rows.length }, stamp));
+  list.push(stmt(db, 'INSERT OR IGNORE INTO Meta (Key, Value) VALUES (?, ?)', KEY, JSON.stringify({ at: stamp, visits: rows.length })));
+  await db.batch(list);
+  return rows.length;
+}
 /** "Shop Visit Done" → pending visit Done (na ho to aaj ki nayi Done visit). "Product Purchased" → visit Converted (na ho to nayi Converted visit). */
 async function visitResultPlan(db, call, leadId, crm, user, stamp) {
   const done = call.response === 'Product Purchased' ? 'Converted' : 'Done';
