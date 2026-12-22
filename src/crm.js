@@ -1122,7 +1122,7 @@ async function callLogPlan(db, s, leadId, crm, timing, x, stamp) {
 /** Visit Scheduled response creates / reschedules the confirmed visit in the same save. */
 async function visitPlan(db, call, leadId, crm, user, stamp) {
   if (VISIT_RESULT.includes(call.response)) return visitResultPlan(db, call, leadId, crm, user, stamp);
-  if (call.response !== 'Visit Scheduled') return staleVisitPlan(db, call, leadId, user, stamp);
+  if (call.response !== 'Visit Scheduled') return [];
   const active = await all(db, "SELECT * FROM Visits WHERE LeadID=? AND Status IN ('Planned','Rescheduled')", leadId);
   if (active.length > 1) fail('Multiple pending visits found. Resolve them in Manage visits first.');
   const old = active[0] || null, oldDate = old ? visitDay(old.PlannedDate) : '';
@@ -1131,42 +1131,6 @@ async function visitPlan(db, call, leadId, crm, user, stamp) {
   if (!old) return [insertStmt(db, 'Visits', visit)];
   const { ID, ...rest } = visit;
   return [updateStmt(db, 'Visits', rest, 'ID=? AND Version=?', ID, Number(old.Version)), guardStmt(db, 'EXISTS (SELECT 1 FROM Visits WHERE ID=? AND Version=? AND UpdatedAt=?)', ID, visit.Version, stamp)];
-}
-/**
- * Visit ki date nikal gayi aur uske baad CRM ki customer se baat hui (jawab visit wala nahi) — matlab customer us din nahi aaya:
- * purani pending visit apne aap "Cancelled" (nahi aaya). Customer ne mana kiya (No Requirement) to pending visit hamesha band.
- * Phone nahi utha (Not Picked) to visit waisi hi rehti hai — baat hi nahi hui. Nayi visit tab bane jab CRM "Visit Scheduled" chune.
- */
-async function staleVisitPlan(db, call, leadId, user, stamp) {
-  if (call.response === 'Not Picked') return [];
-  const today = dayKey(stamp), refused = call.response === 'No Requirement';
-  const rows = await all(db, "SELECT * FROM Visits WHERE LeadID=? AND Status IN ('Planned','Rescheduled')", leadId);
-  return rows.filter(v => refused || (visitDay(v.PlannedDate) && visitDay(v.PlannedDate) < today)).flatMap(v => {
-    const note = (refused ? 'Apne aap band: customer ne mana kiya' : 'Apne aap: visit date (' + visitDay(v.PlannedDate) + ') ke baad baat hui, customer nahi aaya — jawab: ' + call.response) + (v.Note ? ' · ' + v.Note : '');
-    const ver = Number(v.Version) + 1;
-    return [updateStmt(db, 'Visits', { Status: 'Cancelled', Note: note.slice(0, 3000), Version: ver, UpdatedAt: stamp, UpdatedBy: user }, 'ID=? AND Version=?', v.ID, Number(v.Version))];
-  });
-}
-/** Ek baar: jo pending visit ki date nikal chuki aur uske BAAD customer se baat ho chuki (visit wala jawab nahi), unhe Cancelled karo. */
-export async function fixStaleVisitsOnce(db) {
-  const KEY = 'fix_stale_visits_v1';
-  if (await first(db, 'SELECT 1 AS x FROM Meta WHERE Key=?', KEY)) return 0;
-  const today = dayKey(new Date()), stamp = new Date().toISOString();
-  const vis = (await all(db, "SELECT * FROM Visits WHERE Status IN ('Planned','Rescheduled')")).filter(v => visitDay(v.PlannedDate) && visitDay(v.PlannedDate) < today);
-  const list = [];
-  for (const v of vis) {
-    const d = visitDay(v.PlannedDate);
-    const calls = await all(db, "SELECT CallDate, Response FROM CallLog WHERE LeadID=? AND CallDate>=? ORDER BY CallDate DESC", v.LeadID, d);
-    const after = calls.filter(c => dayKey(c.CallDate) > d);
-    const talk = after.find(c => !['Not Picked', 'Visit Scheduled', 'Shop Visit Done', 'Product Purchased'].includes(String(c.Response)));
-    if (!talk || after.some(c => ['Visit Scheduled', 'Shop Visit Done', 'Product Purchased'].includes(String(c.Response)))) continue;
-    const note = 'Apne aap: visit date (' + d + ') ke baad baat hui, customer nahi aaya — jawab: ' + talk.Response + (v.Note ? ' · ' + v.Note : '');
-    list.push(updateStmt(db, 'Visits', { Status: 'Cancelled', Note: note.slice(0, 3000), Version: Number(v.Version) + 1, UpdatedAt: stamp, UpdatedBy: 'auto-fix' }, 'ID=? AND Version=?', v.ID, Number(v.Version)));
-  }
-  list.push(auditStmt(db, 'system', 'FIX_STALE_VISITS', 'Visits', '', { visits: list.length }, stamp));
-  list.push(stmt(db, 'INSERT OR IGNORE INTO Meta (Key, Value) VALUES (?, ?)', KEY, JSON.stringify({ at: stamp, visits: list.length - 1 })));
-  await db.batch(list);
-  return list.length - 2;
 }
 /** "Shop Visit Done" → pending visit Done (na ho to aaj ki nayi Done visit). "Product Purchased" → visit Converted (na ho to nayi Converted visit). */
 async function visitResultPlan(db, call, leadId, crm, user, stamp) {

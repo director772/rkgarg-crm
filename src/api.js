@@ -24,7 +24,7 @@ async function addMissingColumns(db) {
   }
 }
 function ensureSchema(db) {
-  if (!schemaReady) schemaReady = db.batch(SCHEMA_STATEMENTS.map(sql => db.prepare(sql))).then(() => addMissingColumns(db)).then(() => crm.fixNotPickedNotesOnce(db).then(n => { if (n) analysis.forgetAnalysis(); }).catch(e => console.error('np fix', e))).then(() => crm.fixStaleVisitsOnce(db).then(n => { if (n) analysis.forgetAnalysis(); }).catch(e => console.error('visit fix', e))).catch(e => { schemaReady = null; throw e; });
+  if (!schemaReady) schemaReady = db.batch(SCHEMA_STATEMENTS.map(sql => db.prepare(sql))).then(() => addMissingColumns(db)).then(() => crm.fixNotPickedNotesOnce(db).then(n => { if (n) analysis.forgetAnalysis(); }).catch(e => console.error('np fix', e))).catch(e => { schemaReady = null; throw e; });
   return schemaReady;
 }
 
