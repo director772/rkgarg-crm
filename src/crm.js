@@ -747,7 +747,27 @@ function misBlocks(c) {
  */
 async function dailyMis(env, s, fromDate, toDate, r = new Run(env)) {
   const c = await misCore(env, s, fromDate, toDate, r, false);
-  return { fromDate, toDate, asOf: c.now.toISOString(), asOfDisplay: fmtDateTime(c.now), blocks: misBlocks(c) };
+  return { fromDate, toDate, asOf: c.now.toISOString(), asOfDisplay: fmtDateTime(c.now), blocks: misBlocks(c), backlog: await misBacklog(env, c) };
+}
+/**
+ * PDF ka "Abhi kya atka hai" — report bante waqt ka haal (chuni hui date ka nahi), Total + har CRM.
+ *   fresh = naya customer, abhi tak ek bhi call nahi · freshOld = unme se 2 din se purane
+ *   late = follow-up ka time nikal gaya (= Follow-up Pending) · late7 = unme se 7 din se zyada late
+ *   today = aaj ki call, time baaki · visitStuck = visit ki date nikal gayi par status abhi bhi Planned / Rescheduled
+ */
+async function misBacklog(env, c) {
+  const blank = () => ({ fresh: 0, freshOld: 0, late: 0, late7: 0, today: 0, visitStuck: 0 });
+  const by = new Map([['Total', blank()]]), nowMs = c.now.getTime(), DAY = 86400000;
+  const both = (crm, k) => { crm = String(crm || '').trim() || 'CRM khaali'; if (!by.has(crm)) by.set(crm, blank()); by.get('Total')[k]++; by.get(crm)[k]++; };
+  c.leadById.forEach(l => {
+    if (String(l.Status || '') === 'closed') return;
+    if (isPoolRow(l)) { both(l.CRM, 'fresh'); const made = toIso(l.CreatedAt); if (made && nowMs - Date.parse(made) > 2 * DAY) both(l.CRM, 'freshOld'); return; }
+    const next = toIso(l.NextFollowupAt), t = next ? Date.parse(next) : NaN;
+    if (t <= nowMs) { both(l.CRM, 'late'); if (nowMs - t > 7 * DAY) both(l.CRM, 'late7'); }
+    else if (next && dayKey(next) === c.today) both(l.CRM, 'today');
+  });
+  (await all(env.DB, "SELECT CRM, PlannedDate FROM Visits WHERE Status IN ('Planned','Rescheduled')")).forEach(v => { const d = visitDay(v.PlannedDate); if (d && d < c.today) both(v.CRM, 'visitStuck'); });
+  return [...by].map(([name, m]) => ({ name, ...m }));
 }
 export const getDailyMis = (env, s, f, t) => dailyMis(env, s, f, t);
 

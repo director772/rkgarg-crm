@@ -57,6 +57,22 @@ exp(T, { newLeads: 3, called: 6, rnr: 1, connected: 5, hot: 1, warm: 2, cold: 1,
 exp(A, { newLeads: 2, called: 3, rnr: 1, connected: 2, hot: 1, warm: 1, cold: 0, quote: 1, catalogue: 0, notInterested: 0, orders: 1, future: 2, followToday: 0 }, 'Ananya');
 exp(K, { newLeads: 1, called: 4, rnr: 0, connected: 4, hot: 0, warm: 2, cold: 1, catalogue: 2, notInterested: 1, orders: 0, followToday: 1, followPending: 1, future: 2 }, 'Khushi');
 check(!m.blocks.some(b => b.name === 'Purani'), 'band CRM jiska kuch nahi, wo nahi dikhta');
+// PDF ka "Abhi kya atka hai": alag se 2 naye customer (1 purana), 1 bahut late, 2 atki visit
+{
+  await sync({ op: 'append', table: 'Leads', headers: LH, rows: [
+    L('L20', 'Ananya', 'fresh', '', iso(now - 5 * D)), L('L21', 'Khushi', 'fresh', '', iso(now - 1000)), L('L22', 'Khushi', 'callback', iso(now - 9 * D), iso(now - 12 * D))] });
+  await sync({ op: 'append', table: 'CRM Visits', headers: ['ID', 'LeadID', 'CRM', 'PlannedDate', 'Status', 'ActualAt', 'Note', 'Version', 'UpdatedAt', 'UpdatedBy'], rows: [
+    ['w1', 'L20', 'Ananya', istDay(now - 2 * D), 'Planned', '', '', 1, t(0), 'a'], ['w2', 'L21', 'Khushi', istDay(now - 1 * D), 'Rescheduled', '', '', 1, t(0), 'k'],
+    ['w3', 'L22', 'Khushi', today, 'Planned', '', '', 1, t(0), 'k'], ['w4', 'L6', 'Khushi', istDay(now - 3 * D), 'Cancelled', '', '', 1, t(0), 'k']] });
+  const g = await api('getDailyMis', owner, today, today), P = n => g.backlog.find(b => b.name === n) || {};
+  exp(P('Total'), { fresh: 2, freshOld: 1, late: 2, late7: 1, today: 1, visitStuck: 2 }, 'Atka Total');
+  exp(P('Ananya'), { fresh: 1, freshOld: 1, late: 0, late7: 0, visitStuck: 1 }, 'Atka Ananya');
+  exp(P('Khushi'), { fresh: 1, freshOld: 0, late: 2, late7: 1, today: 1, visitStuck: 1 }, 'Atka Khushi');
+  const gt = g.blocks.find(b => b.name === 'Total');
+  check(P('Total').late === gt.followPending && P('Total').today === gt.followToday, 'Atka late / aaj = MIS Follow-up Pending / Today');
+  for (const id of ['L20', 'L21', 'L22']) await env.DB.prepare('DELETE FROM Leads WHERE ID=?').bind(id).run();
+  for (const id of ['w1', 'w2', 'w3', 'w4']) await env.DB.prepare('DELETE FROM Visits WHERE ID=?').bind(id).run();
+}
 const r = await call('getDailyMis', { token: ananya, args: [today, today] });
 check(!r.ok, 'CRM ko MIS nahi milta (sirf owner)');
 const ex = await api('getDashboardExcelData', owner, today, today, today, today);
