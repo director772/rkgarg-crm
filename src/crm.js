@@ -231,9 +231,9 @@ function nextList(s, leads, now, held) {
 async function myQueue(db, s, leads, now) {
   const me = s.teamMemberName, nowMs = now.getTime();
   if (!me) return [];
-  const rows = await all(db, 'SELECT LeadID, CRM, Until FROM LeadClaims WHERE Until > ?', nowMs);
+  const rows = await all(db, 'SELECT LeadID, CRM, Until, Pin FROM LeadClaims WHERE Until > ?', nowMs);
   const held = new Map(), myUntil = new Map();
-  rows.forEach(r => { held.set(String(r.LeadID), r.CRM); if (r.CRM === me) myUntil.set(String(r.LeadID), Number(r.Until)); });
+  rows.forEach(r => { held.set(String(r.LeadID), r.CRM); if (r.CRM === me && !Number(r.Pin)) myUntil.set(String(r.LeadID), Number(r.Until)); });
   let list = nextList(s, leads, now, held);
   for (let round = 0; round < 3; round++) {
     const want = list.filter(isPoolLead).slice(0, HOLD_COUNT).map(l => String(l.id));
@@ -241,9 +241,9 @@ async function myQueue(db, s, leads, now) {
     if (fresh) break;
     const stmts = [
       stmt(db, 'DELETE FROM LeadClaims WHERE Until <= ?', nowMs),
-      stmt(db, 'DELETE FROM LeadClaims WHERE CRM=?' + (want.length ? ' AND LeadID NOT IN (' + want.map(() => '?').join(',') + ')' : ''), me, ...want)
+      stmt(db, "DELETE FROM LeadClaims WHERE CRM=? AND COALESCE(Pin,'')<>'1'" + (want.length ? ' AND LeadID NOT IN (' + want.map(() => '?').join(',') + ')' : ''), me, ...want)
     ];
-    want.forEach(id => stmts.push(stmt(db, 'INSERT INTO LeadClaims (LeadID, CRM, Until) VALUES (?,?,?) ON CONFLICT(LeadID) DO UPDATE SET CRM=excluded.CRM, Until=excluded.Until WHERE LeadClaims.CRM=excluded.CRM OR LeadClaims.Until<=?', id, me, nowMs + HOLD_MS, nowMs)));
+    want.forEach(id => stmts.push(stmt(db, 'INSERT INTO LeadClaims (LeadID, CRM, Until) VALUES (?,?,?) ON CONFLICT(LeadID) DO UPDATE SET Pin=CASE WHEN LeadClaims.CRM=excluded.CRM THEN LeadClaims.Pin ELSE \'\' END, CRM=excluded.CRM, Until=excluded.Until WHERE LeadClaims.CRM=excluded.CRM OR LeadClaims.Until<=?', id, me, nowMs + HOLD_MS, nowMs)));
     await db.batch(stmts);
     myUntil.clear();
     held.forEach((crm, id) => { if (crm === me) held.delete(id); });
@@ -256,6 +256,30 @@ async function myQueue(db, s, leads, now) {
   }
   // Only new customers actually held for me are sent (the screen shows them instantly after Save & Next).
   return list.filter(l => !isPoolLead(l) || held.get(String(l.id)) === me);
+}
+/* ---- Ek naya (bina call) number ek waqt me ek hi CRM ke paas ----
+ * CRM list / search se number kholti hai to wo 15 min uske naam "pakda" rehta hai (LeadClaims, Pin=1):
+ * doosri CRM ki list me nahi dikhta, aur doosri CRM uski call save nahi kar sakti. Call save hote hi chhoot jaata hai. */
+async function heldByOther(db, leadId, me) {
+  const r = await first(db, 'SELECT CRM FROM LeadClaims WHERE LeadID=? AND Until>?', leadId, Date.now());
+  return r && r.CRM && r.CRM !== me ? String(r.CRM) : '';
+}
+async function heldByOthers(db, me, now) {
+  return new Set((await all(db, 'SELECT LeadID FROM LeadClaims WHERE Until>? AND CRM<>?', now.getTime(), me || '')).map(r => String(r.LeadID)));
+}
+function heldMessage(crm) { return 'Ye number abhi ' + crm + ' ne khola hua hai — wahi call kar rahi hai. Koi aur number lo.'; }
+export async function openLead(env, s, leadId) {
+  const db = env.DB; leadId = String(leadId || '');
+  if (!leadId) fail('Missing lead.');
+  if (s.role !== 'CRM' || !s.teamMemberName) return { ok: true };
+  const row = await leadById(db, leadId);
+  if (!row) fail('Lead not found.');
+  if (!isPoolRow(row)) return { ok: true };            // apna follow-up customer — sirf usi CRM ka, pakadne ki zarurat nahi
+  const me = s.teamMemberName, nowMs = Date.now();
+  await db.batch([stmt(db, "INSERT INTO LeadClaims (LeadID, CRM, Until, Pin) VALUES (?,?,?,'1') ON CONFLICT(LeadID) DO UPDATE SET CRM=excluded.CRM, Until=excluded.Until, Pin='1' WHERE LeadClaims.CRM=excluded.CRM OR LeadClaims.Until<=?", leadId, me, nowMs + HOLD_MS, nowMs)]);
+  const got = await first(db, 'SELECT CRM FROM LeadClaims WHERE LeadID=?', leadId);
+  if (got && got.CRM !== me) return { ok: false, heldBy: String(got.CRM), message: heldMessage(got.CRM) };
+  return { ok: true };
 }
 async function legacyPendingCount(db) { return Number(await first(db, "SELECT COUNT(*) AS n FROM LegacyReview WHERE Status='pending'").then(r => r.n)); }
 function requireLeadAccess(s, crm, pool) {
@@ -418,6 +442,7 @@ export async function getMyQueueDetails(env, s, bucketName, offset, limit) {
     items = leads.filter(l => visibleTo(s, l) && respList(l) === bucketName).map(l => Object.assign({}, l, { canAccess: true }));
   } else {
     items = leads.filter(l => visibleTo(s, l) && bucket(l, now) === bucketName).map(l => Object.assign({}, l, { canAccess: true }));
+    if (bucketName === 'fresh' && s.role === 'CRM') { const other = await heldByOthers(env.DB, s.teamMemberName, now); items = items.filter(l => !other.has(String(l.id))); }
   }
   items.sort((a, b) => {
     if (a.canAccess !== b.canAccess) return a.canAccess ? -1 : 1;
@@ -1204,6 +1229,7 @@ async function callSave(env, s, x, requestId, action, details) {
     const pool = isPoolRow(row);
     if (s.role === 'CRM' && row.CRM !== s.teamMemberName && !pool) fail(takenMessage(row.CRM));
     requireLeadAccess(s, row.CRM, pool);
+    if (pool && s.role === 'CRM') { const h = await heldByOther(db, x.leadId, s.teamMemberName); if (h) fail(heldMessage(h)); }
     if (Number(row.RowVersion) !== x.version) return { early: conflictResult(row) };
     // First call on a new customer: the caller becomes its CRM.
     const crm = pool && s.teamMemberName ? s.teamMemberName : row.CRM;

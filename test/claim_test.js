@@ -1,0 +1,40 @@
+// Ek CRM naya number khole to doosri CRM ko na dikhe, na wo call save kar sake
+import { D1Shim } from './d1shim.js';
+import { handle } from '../src/api.js';
+import { sha256Hex } from '../src/util.js';
+const env = { DB: new D1Shim(new URL('../schema.sql', import.meta.url).pathname), SYNC_KEY: 'test-sync-key-1234567890' };
+let ok = 0, bad = 0;
+const check = (c, m) => { if (c) { ok++; console.log('ok -', m); } else { bad++; console.log('FAIL -', m); } };
+const call = async (name, body) => (await handle(new Request('https://x/api/' + name, { method: 'POST', body: JSON.stringify(body) }), env, name)).json();
+const sync = b => call('sync', Object.assign({ key: env.SYNC_KEY }, b));
+const H = await sha256Hex('pass1234', 's');
+await sync({ op: 'append', table: 'Users', headers: ['Username', 'PasswordHash', 'Salt', 'DisplayName', 'Role', 'TeamMemberName', 'Active'], rows: [['khushi', H, 's', 'Khushi', 'CRM', 'Khushi', true], ['ananya', H, 's', 'Ananya', 'CRM', 'Ananya', true]] });
+await sync({ op: 'append', table: 'Team', headers: ['Name', 'Active'], rows: [['Khushi', true], ['Ananya', true]] });
+const past = new Date(Date.now() - 86400000).toISOString();
+const rows = []; for (let i = 1; i <= 12; i++) rows.push(['N' + i, 'Naya ' + i, '98100000' + String(i).padStart(2, '0'), i % 2 ? 'Khushi' : 'Ananya', 'fresh', '', '', '', past, 1]);
+await sync({ op: 'append', table: 'Leads', headers: ['ID', 'Name', 'Mobile', 'CRM', 'Status', 'Disposition', 'LastCallAt', 'NextFollowupAt', 'CreatedAt', 'RowVersion'], rows });
+const kt = (await call('login', { args: ['khushi', 'pass1234'] })).result.token;
+const at = (await call('login', { args: ['ananya', 'pass1234'] })).result.token;
+const freshIds = async t => (await call('getMyQueueDetails', { token: t, args: ['fresh', 0, 100] })).result.items.map(x => x.id);
+check((await freshIds(at)).includes('N12'), 'shuru me Ananya ko N12 dikhta hai');
+let r = (await call('openLead', { token: kt, args: ['N12'] })).result;
+check(r && r.ok === true, 'Khushi ne N12 khola');
+check(!(await freshIds(at)).includes('N12'), 'ab Ananya ki First call pending list me N12 nahi');
+check((await freshIds(kt)).includes('N12'), 'Khushi ki list me N12 hai');
+r = (await call('openLead', { token: at, args: ['N12'] })).result;
+check(r && r.ok === false && /Khushi/.test(r.message), 'Ananya khole to mana: ' + (r && r.message));
+const save = (t, v) => call('saveCallOutcome', { token: t, args: [{ leadId: 'N12', knownRowVersion: v, response: 'Not Picked', nextActionType: 'Call', nextFollowupAt: new Date(Date.now() + 86400000).toISOString(), note: '' }, 'rq' + Math.random()] });
+const a2 = await save(at, 1);
+check(!a2.ok || !(a2.result && a2.result.success), 'Ananya call save nahi kar sakti');
+// Ananya ki apni queue me bhi N12 nahi aata
+const aq = (await call('getMyCallsData', { token: at, args: [] })).result;
+check(!(aq.queue || []).some(l => l.id === 'N12'), 'Ananya ki My Calls me N12 nahi');
+// Khushi ki queue refresh se uska khola hua number chhootna nahi chahiye
+await call('getMyCallsData', { token: kt, args: [] });
+check(!(await freshIds(at)).includes('N12'), 'Khushi ki queue refresh ke baad bhi N12 Khushi ke paas');
+const k2 = await save(kt, 1);
+check(k2.ok && k2.result.success, 'Khushi ne call save ki');
+const held = await env.DB.prepare("SELECT COUNT(*) n FROM LeadClaims WHERE LeadID='N12'").first();
+check(held.n === 0, 'call save ke baad pakad chhooti');
+console.log(`\n${ok} passed, ${bad} failed`);
+if (bad) process.exit(1);

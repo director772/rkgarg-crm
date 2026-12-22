@@ -13,7 +13,7 @@ import { SCHEMA_STATEMENTS } from './schema.js';
 /** Creates any missing tables once per server start (safe, never deletes data). */
 let schemaReady = null;
 /** Columns added after the first version: purani database me ek baar apne aap jud jaate hai. */
-const ADDED_COLUMNS = { Leads: ['Pincode', 'State'] };
+const ADDED_COLUMNS = { Leads: ['Pincode', 'State'], LeadClaims: ['Pin'] };
 async function addMissingColumns(db) {
   for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
     const have = new Set(((await db.prepare(`PRAGMA table_info(${table})`).all()).results || []).map(r => r.name));
@@ -62,6 +62,7 @@ const WITH_SESSION = {
   createLeadAndCall: crm.createLeadAndCall,
   updateLead: crm.updateLead,
   saveCallOutcome: crm.saveCallOutcome,
+  openLead: crm.openLead,
   setLeadCold: crm.setLeadCold,
   saveLegacyDetailsAndCall: crm.saveLegacyDetailsAndCall,
   saveCustomerVisit: crm.saveCustomerVisit,

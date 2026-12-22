@@ -1090,7 +1090,30 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
   $('usersRefresh').addEventListener('click',()=>{if(!S.write)loadUsers();});
   $('usersRows').addEventListener('click',e=>{const b=e.target.closest('[data-remove-user]');if(b)openRemoveBox(b.dataset.removeUser);});
   $('removeConfirm').addEventListener('click',removeCrmAccess);$('removeCancel').addEventListener('click',closeRemoveBox);
+  // Naya (bina call) number kholte hi is CRM ke naam pakda jaata hai — doosri CRM ko nahi dikhta (15 min / call save tak)
+  const CLAIMED=new Map();
+  function isPoolLead(l){return !!l&&!l.lastCallAt&&!l.nextFollowupAt&&l.status!=='closed';}
+  // "First call pending" list me naam (detail) ya 📞 number dabate hi pehle pakdo; doosri CRM ne pakda ho to rok do
+  document.addEventListener('click',ev=>{
+    if(!S.session||S.session.role!=='CRM'||S.page!=='queueDetails'||S.queueBucket!=='fresh')return;
+    const el=ev.target.closest('[data-profile],[data-crm-phone-qr]');if(!el)return;
+    let id=el.dataset.profile;if(!id){let box=el.parentElement;while(box&&!box.querySelector('[data-profile]'))box=box.parentElement;id=box&&box.querySelector('[data-profile]').dataset.profile;}
+    if(!id||CLAIMED.get(id)>Date.now())return;
+    ev.preventDefault();ev.stopImmediatePropagation();
+    rpc('openLead',[id]).then(r=>{
+      if(r&&r.ok===false){qToast(r.message||'Ye number abhi doosri CRM ne khola hua hai.');openQueueDetails(S.queueBucket,S.queueOffset||0,{bucket:S.queueBucket,offset:S.queueOffset||0,y:window.scrollY});return;}
+      CLAIMED.set(id,Date.now()+14*60000);el.click();
+    }).catch(()=>{CLAIMED.set(id,Date.now()+60000);el.click();});
+  },true);
   function navigate(page,explicitLead){
+    if(page==='calls'&&explicitLead&&S.session&&S.session.role==='CRM'&&isPoolLead(explicitLead)&&!(CLAIMED.get(explicitLead.id)>Date.now())){
+      const lead=explicitLead;
+      rpc('openLead',[lead.id]).then(r=>{
+        if(r&&r.ok===false){qToast(r.message||'Ye number abhi doosri CRM ne khola hua hai.');S.listBack=null;if(S.page==='queueDetails')openQueueDetails(S.queueBucket,S.queueOffset||0,{bucket:S.queueBucket,offset:S.queueOffset||0,y:window.scrollY});return;}
+        CLAIMED.set(lead.id,Date.now()+14*60000);navigate(page,lead);
+      }).catch(e=>{CLAIMED.set(lead.id,Date.now()+60000);navigate(page,lead);});
+      return;
+    }
     if(!S.session||S.write)return;if(['owner','upload','users'].includes(page)&&S.session.role!=='Owner')return;
     if(S.page==='legacy'&&page!=='legacy')nextSeq('legacy');
     closeDrawer();ohCloseDrill();persistCallDraft();persistNewDraft();persistEditDraft();if(S.page==='queueDetails'){nextSeq('details');S.detailsLoading=false;}
