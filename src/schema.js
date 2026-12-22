@@ -7,6 +7,7 @@ export const SCHEMA_STATEMENTS = [
  "CREATE TABLE IF NOT EXISTS CallLog (\n  ID TEXT PRIMARY KEY,\n  LeadID TEXT DEFAULT '',\n  CallDate TEXT DEFAULT '',\n  Response TEXT DEFAULT '',\n  NextActionType TEXT DEFAULT '',\n  NextFollowupAt TEXT DEFAULT '',\n  Note TEXT DEFAULT '',\n  CreatedBy TEXT DEFAULT '',\n  CreatedAt TEXT DEFAULT '',\n  CRM TEXT DEFAULT '',\n  UpdatedAt TEXT DEFAULT '',\n  UpdatedBy TEXT DEFAULT ''\n)",
  "CREATE INDEX IF NOT EXISTS CallLog_LeadID ON CallLog(LeadID)",
  "CREATE INDEX IF NOT EXISTS CallLog_CallDate ON CallLog(CallDate)",
+ "CREATE INDEX IF NOT EXISTS CallLog_Response ON CallLog(Response)",
  "CREATE TABLE IF NOT EXISTS Users (\n  Username TEXT PRIMARY KEY,\n  PasswordHash TEXT DEFAULT '',\n  Salt TEXT DEFAULT '',\n  DisplayName TEXT DEFAULT '',\n  Role TEXT DEFAULT '',\n  TeamMemberName TEXT DEFAULT '',\n  Active INTEGER DEFAULT 0\n)",
  "CREATE TABLE IF NOT EXISTS Team (\n  Name TEXT PRIMARY KEY,\n  Active INTEGER DEFAULT 0\n)",
  "CREATE TABLE IF NOT EXISTS Visits (\n  ID TEXT PRIMARY KEY,\n  LeadID TEXT DEFAULT '',\n  CRM TEXT DEFAULT '',\n  PlannedDate TEXT DEFAULT '',\n  Status TEXT DEFAULT '',\n  ActualAt TEXT DEFAULT '',\n  Note TEXT DEFAULT '',\n  Version INTEGER DEFAULT 1,\n  UpdatedAt TEXT DEFAULT '',\n  UpdatedBy TEXT DEFAULT ''\n)",

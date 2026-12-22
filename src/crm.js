@@ -1,7 +1,7 @@
 // Smart CRM — customers, calls, visits and reports on Cloudflare D1.
 // Same rules and same results as the Apps Script Leads.gs (revision 4.6),
 // so the existing screens work unchanged.
-import { all, first, stmt, insertStmt, updateStmt, guardStmt, auditStmt, isGuardFailure, isUniqueFailure } from './db.js';
+import { all, first, stmt, tableVer, insertStmt, updateStmt, guardStmt, auditStmt, isGuardFailure, isUniqueFailure } from './db.js';
 import { activeTeam, requireOwner } from './auth.js';
 import { getMyTarget } from './analysis.js';
 import { stateOf } from './states.js';
@@ -34,17 +34,26 @@ export function leadObj(r) {
   return Object.defineProperties(o, displayProps);
 }
 /** One request = each table read at most once. */
+/** Saare Leads / visit wali calls — jab tak table badli nahi, dobara nahi padhte (isolate ke andar yaad). */
+const BIG = Object.create(null);
+async function bigRead(db, key, tabs, sql) {
+  const v = await tableVer(db, tabs), c = BIG[key];
+  if (c && c.v === v) return c.p;
+  const p = all(db, sql).then(r => r, e => { if (BIG[key] && BIG[key].p === p) delete BIG[key]; throw e; });
+  BIG[key] = { v, p };
+  return p;
+}
 class Run {
   constructor(env) { this.db = env.DB; this.cache = Object.create(null); }
   async get(key, sql) { if (!this.cache[key]) this.cache[key] = all(this.db, sql); return this.cache[key]; }
-  leadRows() { return this.get('leads', 'SELECT * FROM Leads ORDER BY rowid'); }
+  leadRows() { if (!this.cache.leads) this.cache.leads = bigRead(this.db, 'leads', ['Leads'], 'SELECT * FROM Leads ORDER BY rowid'); return this.cache.leads; }
   async leads() { return (await this.leadRows()).filter(r => r.ID).map(leadObj); }
   /** Only the calls needed (keeps each request light). */
   todayCallRows(now) {
     const [a, b] = dayRangeUtc(dayKey(now), dayKey(now));
     return this.get('callsToday', `SELECT LeadID, CallDate, CRM, CreatedBy, Response FROM CallLog WHERE CallDate >= '${a}' AND CallDate < '${b}' ORDER BY rowid`);
   }
-  visitCallRows() { return this.get('visitCalls', "SELECT LeadID FROM CallLog WHERE lower(trim(Response))='visit scheduled'"); }
+  visitCallRows() { if (!this.cache.visitCalls) this.cache.visitCalls = bigRead(this.db, 'visitCalls', ['CallLog'], "SELECT LeadID FROM CallLog WHERE Response IN ('Visit Scheduled','visit scheduled','Visit scheduled','VISIT SCHEDULED')"); return this.cache.visitCalls; }
   visitRows() { return this.get('visits', 'SELECT * FROM Visits ORDER BY rowid'); }
   userRows() { return this.get('users', 'SELECT Username, TeamMemberName FROM Users'); }
   team() { if (!this.cache.team) this.cache.team = activeTeam(this.db); return this.cache.team; }
@@ -453,7 +462,7 @@ async function ownerCallReport(env, s, fromDate, toDate, offset, limit, exportAl
   const [logs, users, bad] = await Promise.all([
     all(env.DB, 'SELECT * FROM CallLog WHERE CallDate >= ? AND CallDate < ? ORDER BY rowid', a, b),
     r.userRows(),
-    first(env.DB, "SELECT COUNT(*) AS n FROM CallLog WHERE CallDate='' OR CallDate IS NULL OR CallDate NOT LIKE '____-__-__T__:__:__%'")
+    bigRead(env.DB, 'badDates', ['CallLog'], "SELECT COUNT(*) AS n FROM CallLog WHERE CallDate='' OR CallDate IS NULL OR CallDate NOT LIKE '____-__-__T__:__:__%'").then(r => r[0])
   ]);
   const matches = [], seenIds = new Set(), byDay = new Map(), byCrm = new Map();
   let invalidDateRecords = Number(bad && bad.n) || 0, duplicateIdRecords = 0, missingLeadRecords = 0, userTeams = null;
@@ -822,7 +831,7 @@ async function funnelVisitMax(db) {
   return vMax;
 }
 async function funnelData(db) {
-  const [ls, vMax] = await Promise.all([all(db, 'SELECT ID, CRM, Disposition, LastCallAt, CreatedAt, City, State FROM Leads'), funnelVisitMax(db)]);
+  const [ls, vMax] = await Promise.all([bigRead(db, 'leads', ['Leads'], 'SELECT * FROM Leads ORDER BY rowid'), funnelVisitMax(db)]);
   const blank = () => [0, 0, 0, 0, 0, 0, 0], tot = blank(), byCrm = {}, groups = {}, stG = {}, unknown = {};
   ls.forEach(l => {
     const lvl = funnelLevel(l, vMax.get(String(l.ID)) || 0), c = l.CRM || '(khaali)'; byCrm[c] = byCrm[c] || blank();
@@ -902,7 +911,8 @@ export async function getLiveToday(env, s, day, withFunnel) {
   const nowIso = now.toISOString();
   const [vis, od] = await Promise.all([
     all(db, "SELECT LeadID, CRM, Status, ActualAt, UpdatedAt FROM Visits WHERE (ActualAt >= ? AND ActualAt < ?) OR (Status='Converted' AND UpdatedAt >= ? AND UpdatedAt < ?)", a, b, a, b),
-    all(db, "SELECT ID, Name, Mobile, CRM, Disposition, NextFollowupAt, LastCallAt FROM Leads WHERE Status<>'closed' AND COALESCE(NextFollowupAt,'')<>'' AND NextFollowupAt<=? ORDER BY NextFollowupAt", nowIso)
+    bigRead(db, 'leads', ['Leads'], 'SELECT * FROM Leads ORDER BY rowid').then(rows => rows.filter(l => String(l.Status || '') !== 'closed' && String(l.NextFollowupAt || '') !== '' && String(l.NextFollowupAt) <= nowIso)
+      .sort((x, y) => String(x.NextFollowupAt) < String(y.NextFollowupAt) ? -1 : String(x.NextFollowupAt) > String(y.NextFollowupAt) ? 1 : 0))
   ]);
   const visits = vis.map(v => ({ lead: String(v.LeadID || ''), crm: v.CRM || '', status: v.Status || '', actual: toIso(v.ActualAt), updated: toIso(v.UpdatedAt) }));
   const overdue = od.map(l => ({ id: String(l.ID), name: l.Name || '', mobile: l.Mobile || '', crm: l.CRM || '', resp: l.Disposition || '', due: toIso(l.NextFollowupAt), lastCall: l.LastCallAt ? fmtDateTime(toIso(l.LastCallAt)) : '' }));
