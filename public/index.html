@@ -411,9 +411,8 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
   let prefetchTimer=null;
   function schedulePrefetch(){clearTimeout(prefetchTimer);prefetchTimer=setTimeout(()=>{if(!writesInFlight)prefetchScreens();else schedulePrefetch();},1500);}
   // Quietly fetch the main screens in the background so tabs open instantly.
-  function prefetchScreens(full){
-    // Har thodi der wala refresh halka: sirf My Calls (naye lead ke liye). Baaki screens khulne pe padhti hai — Cloudflare ki read limit bachti hai.
-    if(!S.session||S.write||document.hidden)return;if(full!==true){if(S.session.teamMemberName&&S.page==='calls')fresh(()=>rpc('getMyCallsData',[])).then(r=>{if(r&&S.page==='calls'){S.queue=r.queue||(r.lead?[r.lead]:[]);if(r.summary)renderSummary(r.summary);}}).catch(()=>{});return;}
+  function prefetchScreens(){
+    if(!S.session||S.write||document.hidden)return;
     const today=toISTInput(new Date().toISOString()).slice(0,10),jobs=[];
     if(S.session.teamMemberName)jobs.push(['getMyCallsData',[]]);
     if(S.session.role==='Owner')jobs.push(['getCrmScreenData',['owner',$('reportFrom').value||today,$('reportTo').value||today]]);
@@ -1045,8 +1044,8 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     finally{if(epoch===S.epoch){busy(false);document.querySelectorAll('[data-resolve]').forEach(b=>b.disabled=false);}}
     if(epoch===S.epoch&&selected)await startEdit(selected,true);
   }
-  setInterval(()=>{if(S.session&&S.page==='legacy'&&!S.write&&!document.hidden)fresh(()=>loadLegacy());},60000);
-  setInterval(prefetchScreens,180000);
+  setInterval(()=>{if(S.session&&S.page==='legacy'&&!S.write&&!document.hidden)fresh(()=>loadLegacy());},20000);
+  setInterval(prefetchScreens,45000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)prefetchScreens();});
   async function loadUsers(){
     if(S.session?.role!=='Owner')return;const epoch=S.epoch,n=nextSeq('users');
     $('usersRefresh').disabled=true;
@@ -1111,7 +1110,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     document.querySelectorAll('[data-owner]').forEach(el=>el.hidden=session.role!=='Owner');$('visitsNav').hidden=session.role==='Owner';$('callsNav').hidden=session.role==='Owner'&&!session.teamMemberName;$('callsTitle').textContent=session.displayName+' — My Calls';
     S.lead=null;S.response='';$('newForm').reset();$('nMode').value='call';fillNewDraft(readJSON(draftKey('newDraft')));$('editForm').reset();$('duplicateActions').hidden=true;notice('dupNotice','');
     if(boot)applyBootstrap(boot);else loadTeam();
-    const lp=!S.editAttempt&&listPosRead(session);if(lp)openQueueDetails(lp.bucket,lp.offset,lp);else navigate(S.editAttempt?'edit':session.role==='Owner'?'owner':'calls');updateNewMode();busy(false);setTimeout(()=>prefetchScreens(true),2500);
+    const lp=!S.editAttempt&&listPosRead(session);if(lp)openQueueDetails(lp.bucket,lp.offset,lp);else navigate(S.editAttempt?'edit':session.role==='Owner'?'owner':'calls');updateNewMode();busy(false);setTimeout(prefetchScreens,2500);
   }
   async function login(event){event.preventDefault();const username=$('loginUser').value.trim(),password=$('loginPass').value;if(!username||!password)return;$('loginBtn').disabled=true;notice('loginNotice','Checking…','info');try{const result=await rpc('login',[username,password],true);if(!result||!result.token||!result.session)throw new Error('Invalid login response.');S.token=result.token;store.set('crm_token',S.token);enterApp(result.session);notice('loginNotice','');}catch(e){notice('loginNotice',messageOf(e),'err');}finally{$('loginBtn').disabled=false;}}
   async function logout(){if(S.write)return;if(S.bgSaving){notice('callMessage','Save poora hone dein, phir Logout karein.','warn');return;}store.remove('crm_listPos');$('addUserForm').reset();persistCallDraft();persistNewDraft();persistEditDraft();const oldToken=S.token;S.epoch++;S.token='';S.session=null;S.lead=null;S.callAttempt=null;S.newAttempt=null;store.remove('crm_token');closeDrawer();resetUpload();$('appShell').hidden=true;$('loginScreen').hidden=false;$('loginPass').value='';notice('loginNotice','Logged out.','info');try{await rpc('logout',[oldToken],true)}catch{notice('loginNotice','Signed out of this tab. Server logout could not be confirmed.','warn');}}
@@ -1177,7 +1176,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     const K=AN.data&&AN.data.kpi,pendBy=new Map(((K&&K.freshBy)||[]).map(o=>[o.crm,o.n]));
     const oldPend=K&&d.isToday?Math.max(0,K.fresh-baaki):null,byTxt=K?(K.freshBy||[]).map(o=>(o.crm==='(khaali)'?'bina CRM':o.crm)+' '+o.n).join(' · '):'';
     const tile=(cls,big,lab,sm,list)=>list?'<button type="button" class="tdT '+cls+'" data-td-list="'+list+'"'+(String(big)==='0'?' disabled':'')+'><b>'+big+'</b><span>'+lab+' ›</span><small>'+sm+'</small></button>':'<div class="tdT '+cls+'"><b>'+big+'</b><span>'+lab+'</span><small>'+sm+'</small></div>';
-    let h='<section class="lvCard"><div class="lvHeadRow"><div><h2>📅 '+esc(dl)+' ka hisaab — naye lead aur calls</h2><div class="sub">'+(d.isToday?'Abhi '+lvTime(d.nowIso)+' tak · har 5 minute me apne aap update':'Poora din · '+esc(dl))+' · › wale dabbe dabao = customer list</div></div><div class="lvHeadAct"><button type="button" class="btn" data-lv-refresh>↻ Update</button></div></div>';
+    let h='<section class="lvCard"><div class="lvHeadRow"><div><h2>📅 '+esc(dl)+' ka hisaab — naye lead aur calls</h2><div class="sub">'+(d.isToday?'Abhi '+lvTime(d.nowIso)+' tak · har 2 minute me apne aap update':'Poora din · '+esc(dl))+' · › wale dabbe dabao = customer list</div></div><div class="lvHeadAct"><button type="button" class="btn" data-lv-refresh>↻ Update</button></div></div>';
     // 1) Naye lead
     h+='<h3 class="tdH">1. '+esc(dl)+' aaye naye lead — call hui ya nahi</h3><div class="tdGrid">'+
       tile('big',nl.length,'Naye lead aaye',nl.length?'CRM me '+esc(dw)+' jude':'abhi tak koi naya lead nahi','all')+
@@ -1326,7 +1325,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
         odShow.map(l=>'<tr><td><b>'+esc(l.crm||'—')+'</b></td><td><button type="button" class="linkbutton" data-profile="'+esc(l.id)+'">'+esc(l.name||'Customer')+'</button></td><td>'+(l.mobile?crmPhoneQrMarkup(l.mobile,l.name):'—')+'</td><td>'+(l.due?lvDayTime(l.due):'—')+'</td><td><b style="color:#b91c1c">'+(l.due?lvAgo(now-Date.parse(l.due)):'—')+'</b></td><td>'+esc(lvRespWords(l.resp))+'</td><td>'+esc(l.lastCall||'call nahi hui')+'</td></tr>').join('')+'</tbody></table></div><button type="button" class="btn" data-lv-odall style="margin-top:8px">▴ Collapse all</button>':'')
       :'<div class="ohNote ok">Badhiya — kisi bhi customer ki follow-up date nikli hui nahi hai.</div>')+'</section>';
     // 2) Har 2 ghante — CRM wise
-    h+='<section class="lvCard"><div class="lvHeadRow"><div><h2>'+(d.isToday?'Aaj':reportDateLabel(d.day))+' ki calling — har 2 ghante ka hisaab</h2><div class="sub">Office 10 AM – 7 PM · 7 baje ke baad bhi CRM kaam kare to "7 PM ke baad" line me apne aap aata hai (2 minute wala update chalta rehta hai) · '+(d.isToday?'har 5 minute me apne aap update · aakhri update '+lvTime(d.nowIso):'purane din ki report')+'</div></div>'+
+    h+='<section class="lvCard"><div class="lvHeadRow"><div><h2>'+(d.isToday?'Aaj':reportDateLabel(d.day))+' ki calling — har 2 ghante ka hisaab</h2><div class="sub">Office 10 AM – 7 PM · 7 baje ke baad bhi CRM kaam kare to "7 PM ke baad" line me apne aap aata hai (2 minute wala update chalta rehta hai) · '+(d.isToday?'har 2 minute me apne aap update · aakhri update '+lvTime(d.nowIso):'purane din ki report')+'</div></div>'+
       '<div class="lvHeadAct"><input type="date" id="lvDay" value="'+esc(d.day)+'" max="'+esc(d.today)+'"><button type="button" class="btn" data-lv-today>Aaj</button><button type="button" class="btn" data-lv-refresh>↻ Update</button></div></div>';
     const tableFor=(key,list,vlist,title,sub)=>{
       const GS=lvGaps(list);
@@ -1510,7 +1509,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
       loadLive(true).then(()=>{const nb=document.querySelector('[data-lv-refresh]');if(nb){nb.textContent='✓ Update ho gaya';nb.disabled=true;setTimeout(()=>{if(nb.isConnected){nb.textContent='↻ Update';nb.disabled=false;}},2000);}}).catch(()=>{});return;}
   });
   $('page-owner').addEventListener('change',e=>{if(e.target.id==='lvDay'){LV.day=e.target.value;loadLive();}if(e.target.id==='lvSCrm'){LV.sCrm=e.target.value;renderStates();}if(e.target.id==='lvFCrm'){LV.fCrm=e.target.value;LV.mode='asli';renderFunnel();}if(e.target.id==='lvFFrom'||e.target.id==='lvFTo'){LV.fFrom=$('lvFFrom').value;LV.fTo=$('lvFTo').value;LV.mode='asli';renderFunnel();}});
-  setInterval(()=>{if(S.page==='owner'&&!document.hidden&&LV.data?.isToday&&Date.now()-LV.at>=295000)loadLive();},30000);
+  setInterval(()=>{if(S.page==='owner'&&!document.hidden&&LV.data?.isToday&&Date.now()-LV.at>=115000)loadLive();},15000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.page==='owner'&&LV.data?.isToday&&Date.now()-LV.at>60000)loadLive();});
   let visitData=[],visitEditing=null,visitAttempt=null;
   function mountVisits(page){const compact=page!=='owner';['visitTotalsHeading','visitTotals','visitUpcomingHeading','visitUpcomingKpis','visitUpcomingDates','visitRangeHeading','visitRangeKpis','visitStats','visitTeam'].forEach(id=>$(id).hidden=compact);const parent=page==='owner'?$('ownerOldBody'):$('myVisitSlot');if($('visitPanel').parentNode!==parent){if(page==='owner')parent.insertBefore($('visitPanel'),$('ownerLive'));else parent.appendChild($('visitPanel'));}}
@@ -1588,7 +1587,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
   $('visitCancel').addEventListener('click',()=>{if(!visitAttempt){visitEditing=null;$('visitForm').hidden=true;}});
   $('callVisitBtn').addEventListener('click',()=>{if(S.lead)openVisitForm(S.lead);});
   document.addEventListener('click',e=>{const b=e.target.closest('[data-visit]');if(!b||S.write)return;const v=visitData.find(v=>v.id===b.dataset.visit);if(v)openVisitForm({id:v.leadId,name:v.name,mobile:v.mobile},v);});
-  setInterval(()=>{if(S.session&&!S.write&&!document.hidden&&['owner','visits'].includes(S.page))fresh(()=>loadVisits());},300000);
+  setInterval(()=>{if(S.session&&!S.write&&!document.hidden&&['owner','visits'].includes(S.page))fresh(()=>loadVisits());},60000);
 
   // Dependency-free XLSX: inline text cells prevent spreadsheet formula execution.
   function crmExcelFile(sheets){

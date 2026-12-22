@@ -9,7 +9,7 @@
 //   Visit aaye = visit "Done" ya "Converted" (customer dukaan aaya)
 //   Maal liya  = visit "Converted" (customer ne maal liya) — Funnel aur Daily MIS ke "Orders" jaisa
 //   Late       = follow-up ki date/time nikal gayi, customer band nahi
-import { all, first, run, tableVer } from './db.js';
+import { all, first, run } from './db.js';
 import { fail, dayKey, fmtDateTime, reportDate } from './util.js';
 import { requireOwner, activeTeam } from './auth.js';
 import { stateOf } from './states.js';
@@ -103,12 +103,9 @@ async function readCore(db) {
   return { at: now, recs, calls: cl, visits: vis, team, prodLabel };
 }
 async function core(db, fresh) {
-  // Data badla hi nahi (Leads / CallLog / Visits / Team ka version same) to dobara poora nahi padhte — Cloudflare reads bachte hai.
-  const v = await tableVer(db, ['Leads', 'CallLog', 'CRM Visits', 'Team', 'Users']);
-  if (CORE && CORE.v === v && (!fresh || Date.now() - CORE.at < 5000)) return CORE.p;
-  if (!fresh && CORE && CORE.v === v) return CORE.p;
+  if (!fresh && CORE && Date.now() - CORE.at < CACHE_MS) return CORE.p;
   const p = readCore(db).then(c => c, e => { CORE = null; throw e; });
-  CORE = { at: Date.now(), v, p };
+  CORE = { at: Date.now(), p };
   return p;
 }
 /** Save hone ke baad purana yaad kiya data hata do (agli baar taaza padhega). */

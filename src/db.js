@@ -4,15 +4,6 @@ export const first = (db, sql, ...args) => db.prepare(sql).bind(...args.map(clea
 export const run = (db, sql, ...args) => db.prepare(sql).bind(...args.map(clean)).run();
 export const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args.map(clean));
 
-/**
- * Table ka "version" (SyncVer — har insert/update/delete pe trigger badhata hai). ~10 rows padhta hai.
- * Isse bada data (saare Leads / CallLog) tab tak dobara nahi padhte jab tak kuch badla na ho — Cloudflare ki read limit bachti hai.
- */
-export async function tableVer(db, tabs) {
-  const rows = await all(db, 'SELECT Tab, V FROM SyncVer');
-  const m = Object.create(null); rows.forEach(r => m[r.Tab] = r.V);
-  return tabs.map(t => t + ':' + (m[t] ?? '?')).join('|');
-}
 function clean(v) {
   if (v === undefined || v === null) return '';
   if (typeof v === 'boolean') return v ? 1 : 0;
