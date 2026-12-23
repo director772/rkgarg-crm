@@ -1625,10 +1625,14 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     const enc=new TextEncoder(),files=[],xml=v=>String(v??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const add=(name,body)=>files.push({name:enc.encode(name),data:enc.encode(body)}),ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
     const col=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
-    sheets.forEach((s,i)=>{if(s.rows.length>1048576)throw Error('Report exceeds Excel row limit. Select a shorter date range.');const width=Math.max(1,...s.rows.slice(0,10).map(r=>r.length));
-      const bold=new Set(s.bold||[0]);add('xl/worksheets/sheet'+(i+1)+'.xml','<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0">'+(s.plain?'':'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>')+'</sheetView></sheetViews><cols>'+Array.from({length:width},(_,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+(j===0?27:24)+'" customWidth="1"/>').join('')+'</cols><sheetData>'+s.rows.map((r,n)=>'<row r="'+(n+1)+'">'+r.map((v,j)=>{const ref=col(j)+(n+1),style=bold.has(n)?' s="1"':'';return typeof v==='number'&&Number.isFinite(v)?'<c r="'+ref+'"'+style+'><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"'+style+'><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';}).join('')+'</row>').join('')+'</sheetData>'+(s.plain?'':'<autoFilter ref="A1:'+col(width-1)+Math.max(1,s.rows.length)+'"/>')+'</worksheet>');
+    sheets.forEach((s,i)=>{if(s.rows.length>1048576)throw Error('Report exceeds Excel row limit. Select a shorter date range.');const width=Math.max(1,(s.widths||[]).length,...s.rows.slice(0,10).map(r=>r.length));
+      const bold=new Set(s.bold||[0]);add('xl/worksheets/sheet'+(i+1)+'.xml','<worksheet xmlns="'+ns+'">'+(s.widths?'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>':'')+'<sheetViews><sheetView'+(s.widths?' showGridLines="0"':'')+(i===0?' tabSelected="1"':'')+' workbookViewId="0">'+(s.plain?'':'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>')+'</sheetView></sheetViews><cols>'+Array.from({length:width},(_,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+(s.widths?s.widths[j]||13:j===0?27:24)+'" customWidth="1"/>').join('')+'</cols><sheetData>'+s.rows.map((r,n)=>'<row r="'+(n+1)+'">'+r.map((v,j)=>{const ref=col(j)+(n+1),st=s.styles?(s.styles[n]||[])[j]||0:bold.has(n)?1:0,style=st?' s="'+st+'"':'';return typeof v==='number'&&Number.isFinite(v)?'<c r="'+ref+'"'+style+'><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"'+style+'><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';}).join('')+'</row>').join('')+'</sheetData>'+(s.plain?'':'<autoFilter ref="A1:'+col(width-1)+Math.max(1,s.rows.length)+'"/>')+(s.widths?'<pageSetup paperSize="9" fitToWidth="1" fitToHeight="1"/>':'')+'</worksheet>');
     });
-    add('xl/styles.xml','<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+    // 0 aam · 1 bold · 2 naam (bada) · 3 grey · 4/5 patti (left/right) · 6/7 label · 8/9 number · 10 laal number · 11/12 chhoti grey line (label/number)
+    const fnt=(sz,b,c)=>'<font>'+(b?'<b/>':'')+'<sz val="'+sz+'"/>'+(c?'<color rgb="FF'+c+'"/>':'')+'<name val="Calibri"/></font>';
+    const xf=(f,fill,br,al)=>'<xf numFmtId="0" fontId="'+f+'" fillId="'+fill+'" borderId="'+br+'" xfId="0"'+(f?' applyFont="1"':'')+(fill?' applyFill="1"':'')+(br?' applyBorder="1"':'')+(al?' applyAlignment="1"><alignment '+al+'/></xf>':'/>');
+    const R='horizontal="right"',xfs=[xf(0,0,0),xf(1,0,0),xf(2,0,0),xf(3,0,0),xf(1,2,0),xf(1,2,0,R),xf(0,0,1),xf(1,0,1),xf(0,0,1,R),xf(1,0,1,R),xf(4,0,1,R),xf(3,0,1,'horizontal="left" indent="2"'),xf(3,0,1,R)];
+    add('xl/styles.xml','<styleSheet xmlns="'+ns+'"><fonts count="5">'+fnt(11)+fnt(11,1)+fnt(16,1)+fnt(10,0,'5C697D')+fnt(11,1,'BA1C1C')+'</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF4"/></patternFill></fill></fills><borders count="2"><border/><border><left/><right/><top/><bottom style="thin"><color rgb="FFDDE2E9"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+xfs.length+'">'+xfs.join('')+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
     add('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((s,i)=>'<sheet name="'+xml(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>');
     add('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map((s,i)=>'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+'<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
     add('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
@@ -1686,7 +1690,7 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
       '<div id="ohVisitKpi" class="ohKwrap"></div></div>';
     // Daily MIS
     const L=(label,key,n,arg)=>ohBtn(key,arg,'<span>• '+esc(label)+'</span><strong>'+esc(n)+'</strong>','ohMisLine');
-    h+='<section class="ohCard ohMis" aria-label="Daily MIS"><div class="head" style="margin:0"><div><h2>RK GARG JEANS — DAILY MIS</h2><div class="sub">'+esc(ohDateText())+' · har line pe dabao: <b>number kahan se aaya</b> aur <b>kaun-kaun se customer</b></div></div><button type="button" class="primary" data-oh-pdf>↓ Is format ka PDF (ek page)</button></div>'+
+    h+='<section class="ohCard ohMis" aria-label="Daily MIS"><div class="head" style="margin:0"><div><h2>RK GARG JEANS — DAILY MIS</h2><div class="sub">'+esc(ohDateText())+' · har line pe dabao: <b>number kahan se aaya</b> aur <b>kaun-kaun se customer</b></div></div><button type="button" class="primary" data-oh-pdf>↓ Daily MIS PDF (CRM-wise, ek page)</button></div>'+
       '<div class="ohMisGrid"><div><div class="ohMisHead">LEAD &amp; SALES</div>'+L('New Leads','newLeads',ohN(T.newLeads))+L('Called','called',ohN(T.called))+L('Connected','connected',ohN(T.connected))+L('RNR','rnr',ohN(T.rnr))+
       '<div class="ohMisLine" style="cursor:default;flex-wrap:wrap;justify-content:flex-start">• '+ohBtn('hot','','Hot: <b>'+ohN(T.hot)+'</b>','ohChipBtn')+ohBtn('warm','','Warm: <b>'+ohN(T.warm)+'</b>','ohChipBtn')+ohBtn('cold','','Cold: <b>'+ohN(T.cold)+'</b>','ohChipBtn')+'</div>'+
       L('Quote Shared','quote',ohN(T.quote))+L('Orders Confirmed','orders',ohN(T.orders))+L('Catalogue shared','catalogue',ohN(T.catalogue))+'</div>'+
@@ -2056,68 +2060,68 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     const unk=d.states.find(s=>!s.key);const note=document.createElement('p');note.className='help';note.style.margin='8px 2px 0';
     note.innerHTML='Hara gola = us state me kisi ne maal liya · '+(unk?'<b>'+unk.n+'</b> customer ki jagah pata nahi (city/pincode khaali) · ':'')+'zoom ke liye + / − dabao';box.parentNode.appendChild(note);}
 
-  /* ---------- Daily MIS (WhatsApp wala format) — Excel sheet + PDF ---------- */
-  const MIS_LEAD=[['New Leads','newLeads'],['Called','called'],['Connected','connected'],['RNR','rnr'],['HWC'],['Quote Shared','quote'],['Orders Confirmed','orders'],['Catalogue shared','catalogue']];
-  const MIS_FOLLOW=[['Follow-up Today (aaj abhi baaki)','followToday'],['Follow-up Pending (time nikal gaya)','followPending'],['Interested for Future','future'],['Not Interested','notInterested']];
+  /* ---------- Daily MIS — PDF aur Excel dono isi EK layout se bante hain, taaki kabhi alag na dikhein ----------
+     Upar: kisne kitna kaam kiya (CRM-wise). Neeche: abhi kya atka hai (report bante waqt ka haal).
+     Column = jinhone call ki (sabse zyada call wale pehle, zyada se zyada "max"); bache hue sab CRM "Baaki" me. */
+  const MIS_WORK=[['Customers ko call','called',{strong:true}],['Phone uthaya','connected'],['100 me se kitno ne uthaya','connected',{sub:true,of:'called'}],['Nahi uthaya (RNR)','rnr'],
+    ['Hot - visit tay ya ho gayi','hot'],['Warm - interested / catalogue / price','warm'],['Cold - "baad me call karo"','cold'],['Mana kiya (Not Interested)','notInterested'],
+    ['Catalogue bheja','catalogue'],['Price poocha (Quote)','quote'],['Order - maal liya','orders'],['Nayi leads aayi','newLeads']];
+  const MIS_STUCK=[['Nayi leads, ek bhi call nahi','fresh',{strong:true,warn:true}],['inme 2 din se purani','freshOld',{sub:true}],['Follow-up late (Pending)','late',{strong:true,warn:true}],['inme 7 din se zyada late','late7',{sub:true}],
+    ['Visit ki date nikli, status nahi bhara','visitStuck',{strong:true,warn:true}],['Aaj ka follow-up, time baaki','today']];
   function misDateLabel(m){return m.fromDate===m.toDate?reportDateLabel(m.fromDate):reportDateLabel(m.fromDate)+' se '+reportDateLabel(m.toDate);}
+  function misLayout(d,max){
+    const blocks=d.blocks||[],back=d.backlog||[],num=v=>Number(v)||0,pct=(a,b)=>b?Math.round(a/b*100)+'%':'-';
+    const get=(list,name)=>list.find(b=>b.name===name)||{},T=get(blocks,'Total');
+    let cols=blocks.filter(b=>b.name!=='Total'&&num(b.called)>0).sort((a,b)=>b.called-a.called).slice(0,max).map(b=>b.name);
+    if(!cols.length)cols=back.filter(b=>b.name!=='Total').sort((a,b)=>num(b.late)+num(b.fresh)-num(a.late)-num(a.fresh)).slice(0,2).map(b=>b.name); // us din call nahi hui: jinke paas sabse zyada baaki hai
+    const table=(title,sub,list,rows)=>{
+      const rest=list.filter(b=>b.name!=='Total'&&!cols.includes(b.name)&&rows.some(r=>num(b[r[1]])>0)).map(b=>b.name);
+      const from=[...cols.map(c=>k=>num(get(list,c)[k])),...(rest.length?[k=>rest.reduce((n,x)=>n+num(get(list,x)[k]),0)]:[]),k=>num(get(list,'Total')[k])];
+      return {title,sub,rest,heads:[...cols,...(rest.length?['Baaki']:[]),'Total'],rows:rows.map(([label,k,o={}])=>({label,o,cells:from.map(v=>o.of?pct(v(k),v(o.of)):v(k))}))};
+    };
+    const over=blocks.filter(b=>b.name!=='Total').reduce((n,b)=>n+num(b.called),0)>num(T.called);
+    return {title:'RK GARG JEANS — DAILY MIS',date:'Date: '+misDateLabel(d),
+      headline:num(T.called)?num(T.called)+' customers ko call  \u2022  '+num(T.connected)+' ne phone uthaya ('+pct(num(T.connected),num(T.called))+')  \u2022  '+(num(T.hot)+num(T.warm))+' ne interest dikhaya':'Is date me koi call nahi hui',
+      tables:[table('KISNE KITNA KAAM KIYA','is date ka',blocks,MIS_WORK),table('ABHI KYA ATKA HAI','report bante waqt ka haal',back,MIS_STUCK)],
+      notes:[...(over?['Kisi customer ko do CRM ne call kiya ho to Total me wo ek hi baar gina hai.']:[]),'Nayi leads app khud barabar baantta hai - jo pehle call kare, customer uska.','Report bani '+d.asOfDisplay+' IST \u2022 Smart CRM']};
+  }
   function misSheet(m){
-    const names=m.blocks.map(b=>b.name==='Total'?'Total (sab CRM)':b.name),val=k=>m.blocks.map(b=>Number(b[k])||0),rows=[],bold=[];
-    const row=(r,b)=>{if(b)bold.push(rows.length);rows.push(r);};
-    row(['RK GARG JEANS — DAILY MIS'],true);row(['Date: '+misDateLabel(m)]);row([]);
-    row(['LEAD & SALES',...names],true);
-    MIS_LEAD.forEach(([label,k])=>{if(label==='HWC'){row(['Hot',...val('hot')]);row(['Warm',...val('warm')]);row(['Cold',...val('cold')]);}else row([label,...val(k)]);});
-    row([]);row(['FOLLOW-UP STATUS',...names],true);
-    MIS_FOLLOW.forEach(([label,k])=>row([label,...val(k)]));
-    row([]);row(['Report bana: '+m.asOfDisplay+' (India time)']);
-    row(['Follow-up Today = aaj ki call, time abhi baaki · Pending = time nikal gaya (abhi ka haal, band customer chhod ke). Baaki sab number upar ki date ke hain.']);
-    row(['Hot = Visit Scheduled · Warm = Interested / Catalogue Sent / Price Poocha · Cold = Call Later · RNR = phone nahi uthaya']);
-    return {name:'Daily MIS',rows,bold,plain:true};
+    const L=misLayout(m,20),rows=[],styles=[],row=(r,st)=>{rows.push(r);styles.push(st||[]);};
+    row([L.title],[2]);row([L.date],[3]);row([L.headline],[1]);
+    L.tables.forEach(t=>{
+      row([]);row([t.title+' ('+t.sub+')',...t.heads],[4,...t.heads.map(()=>5)]);
+      t.rows.forEach(({label,o,cells})=>row([label,...cells],[o.sub?11:o.strong?7:6,...cells.map((v,i)=>o.sub?12:o.warn&&v?10:o.strong||i===cells.length-1?9:8)]));
+      if(t.rest.length)row(['Baaki = '+t.rest.join(', ')],[3]);
+    });
+    row([]);L.notes.forEach(n=>row([n],[3]));
+    return {name:'Daily MIS',rows,styles,plain:true,widths:[46,...Array(Math.max(...L.tables.map(t=>t.heads.length))).fill(13)]};
   }
   // Daily MIS PDF (bina library), ek page: upar kisne kitna kaam kiya (CRM-wise), neeche abhi kya atka hai.
-  // Column = jinhone call ki (zyada se zyada 4, sabse zyada call wale pehle); bache hue sab CRM "Baaki" me.
   function misPdf(d){
-    const W=595,H=842,M=44,blocks=d.blocks||[],back=d.backlog||[];
+    const W=595,H=842,M=44;
     const win=t=>{let o='';for(const ch of String(t==null?'':t)){const c=ch.codePointAt(0);const map={0x2014:0x97,0x2022:0x95,0x2013:0x96,0x201C:0x93,0x201D:0x94,0x2018:0x91,0x2019:0x92,0x2026:0x85,0x2212:0x2D};let v=map[c]!=null?map[c]:(c<256?c:0x3F);if(v===0x28||v===0x29||v===0x5C)o+='\\'+String.fromCharCode(v);else if(v<32||v>126)o+='\\'+v.toString(8).padStart(3,'0');else o+=String.fromCharCode(v);}return o;};
     const cx=document.createElement('canvas').getContext?.('2d'),wide=(t,b,sz)=>{if(!cx)return String(t).length*sz*.55;cx.font=(b?'bold ':'')+sz+'px Helvetica, Arial, sans-serif';return cx.measureText(String(t)).width;};
     const INK='0.06 0.09 0.16',GREY='0.36 0.41 0.49',RED='0.73 0.11 0.11';
     const ops=[],txt=(x,y,t,f,sz,rgb)=>ops.push((rgb||INK)+' rg BT /'+f+' '+sz+' Tf '+x.toFixed(1)+' '+y.toFixed(1)+' Td ('+win(t)+') Tj ET');
     const right=(x,y,t,f,sz,rgb)=>txt(x-wide(t,f==='F2',sz),y,t,f,sz,rgb);
     const fit=(t,b,sz,max)=>{t=String(t);if(wide(t,b,sz)<=max)return t;while(t.length>1&&wide(t+'…',b,sz)>max)t=t.slice(0,-1);return t+'…';};
-    const num=v=>Number(v)||0,pct=(a,b)=>b?Math.round(a/b*100)+'%':'-';
-    const get=(list,name)=>list.find(b=>b.name===name)||{},T=get(blocks,'Total');
-    let cols=blocks.filter(b=>b.name!=='Total'&&num(b.called)>0).sort((a,b)=>b.called-a.called).slice(0,4).map(b=>b.name);
-    if(!cols.length)cols=back.filter(b=>b.name!=='Total').sort((a,b)=>num(b.late)+num(b.fresh)-num(a.late)-num(a.fresh)).slice(0,2).map(b=>b.name); // us din call nahi hui: jinke paas sabse zyada baaki hai
-    const restOf=(list,keys)=>list.filter(b=>b.name!=='Total'&&!cols.includes(b.name)&&keys.some(k=>num(b[k])>0)).map(b=>b.name);
-    const sum=(list,names,k)=>names.reduce((n,x)=>n+num(get(list,x)[k]),0);
+    const L=misLayout(d,4);
     let y=H-60;
-    txt(M,y,'RK GARG JEANS — DAILY MIS','F2',20);y-=20;
-    txt(M,y,'Date: '+d.dateText,'F1',12,GREY);y-=24;
-    txt(M,y,num(T.called)?num(T.called)+' customers ko call  \u2022  '+num(T.connected)+' ne phone uthaya ('+pct(num(T.connected),num(T.called))+')  \u2022  '+(num(T.hot)+num(T.warm))+' ne interest dikhaya':'Is date me koi call nahi hui','F2',12.5);y-=32;
-    const table=(title,sub,list,rows)=>{
-      const keys=rows.map(r=>r[1]),rest=restOf(list,keys),heads=[...cols,...(rest.length?['Baaki']:[]),'Total'];
+    txt(M,y,L.title,'F2',20);y-=20;txt(M,y,L.date,'F1',12,GREY);y-=24;txt(M,y,L.headline,'F2',12.5);y-=32;
+    L.tables.forEach(({title,sub,rest,heads,rows})=>{
       const LW=205,cw=(W-2*M-LW)/heads.length,X=i=>M+LW+cw*(i+1)-8;
-      txt(M,y,title,'F2',13);if(sub)txt(M+wide(title,true,13)+8,y,sub,'F1',9.5,GREY);y-=12;
+      txt(M,y,title,'F2',13);txt(M+wide(title,true,13)+8,y,sub,'F1',9.5,GREY);y-=12;
       ops.push('0.93 0.95 0.97 rg '+M+' '+(y-14)+' '+(W-2*M)+' 20 re f');
       heads.forEach((h,i)=>right(X(i),y-8,fit(h,true,11,cw-3),'F2',11));y-=31;
-      rows.forEach(([label,k,o={}])=>{
+      rows.forEach(({label,o,cells})=>{
         txt(M+(o.sub?20:8),y,label,o.strong?'F2':'F1',o.sub?10.5:11.5,o.sub?GREY:INK);
-        const val=src=>{const v=src(k);return o.of?pct(v,src(o.of)):String(v);};
-        const cells=[...cols.map(c=>val(q=>num(get(list,c)[q]))),...(rest.length?[val(q=>sum(list,rest,q))]:[]),val(q=>num(get(list,'Total')[q]))];
-        cells.forEach((v,i)=>right(X(i),y,v,i===cells.length-1||o.strong?'F2':'F1',o.sub?10.5:11.5,o.warn&&v!=='0'?RED:o.sub?GREY:INK));
+        cells.forEach((v,i)=>right(X(i),y,String(v),i===cells.length-1||o.strong?'F2':'F1',o.sub?10.5:11.5,o.warn&&v?RED:o.sub?GREY:INK));
         y-=7;ops.push('0.88 0.9 0.93 RG 0.5 w '+M+' '+y.toFixed(1)+' m '+(W-M)+' '+y.toFixed(1)+' l S');y-=14.5;
       });
       if(rest.length){txt(M+8,y+2,fit('Baaki = '+rest.join(', '),false,9,W-2*M-16),'F1',9,GREY);y-=12;}
       y-=16;
-    };
-    table('KISNE KITNA KAAM KIYA','is date ka',blocks,[['Customers ko call','called',{strong:true}],['Phone uthaya','connected'],['100 me se kitno ne uthaya','connected',{sub:true,of:'called'}],['Nahi uthaya (RNR)','rnr'],
-      ['Hot - visit tay ya ho gayi','hot'],['Warm - interested / catalogue / price','warm'],['Cold - "baad me call karo"','cold'],['Mana kiya (Not Interested)','notInterested'],
-      ['Catalogue bheja','catalogue'],['Price poocha (Quote)','quote'],['Order - maal liya','orders'],['Nayi leads aayi','newLeads']]);
-    table('ABHI KYA ATKA HAI','report bante waqt ka haal',back,[['Nayi leads, ek bhi call nahi','fresh',{strong:true,warn:true}],['inme 2 din se purani','freshOld',{sub:true}],
-      ['Follow-up late (Pending)','late',{strong:true,warn:true}],['inme 7 din se zyada late','late7',{sub:true}],['Visit ki date nikli, status nahi bhara','visitStuck',{strong:true,warn:true}],['Aaj ka follow-up, time baaki','today']]);
-    const over=cols.length&&blocks.filter(b=>b.name!=='Total').reduce((n,b)=>n+num(b.called),0)>num(T.called);
-    if(over)txt(M,M+24,'Kisi customer ko do CRM ne call kiya ho to Total me wo ek hi baar gina hai.','F1',8.5,GREY);
-    txt(M,M+12,'Nayi leads app khud barabar baantta hai - jo pehle call kare, customer uska.','F1',8.5,GREY);
-    txt(M,M,'Report bani '+d.asOfDisplay+' IST \u2022 Smart CRM','F1',8.5,GREY);
+    });
+    L.notes.forEach((n,i)=>txt(M,M+12*(L.notes.length-1-i),n,'F1',8.5,GREY));
     return pdfBlob([ops.join('\n')],W,H);
   }
   function pdfBlob(pages,W,H){
@@ -2168,8 +2172,8 @@ const LOGO_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAKEAAABuCAMAAAB4MYPlAAABCGlDQ1BJQ0MgUH
     const from=$('reportFrom').value,to=$('reportTo').value;
     if(!from||!to||from>to){notice('excelMessage','Upar sahi From / To date chuno.','err');return;}
     pdfBusy=true;$('generatePdf').disabled=true;const epoch=S.epoch;notice('excelMessage','Daily MIS PDF ban raha hai…','info');
-    try{const r=await rpc('getDailyMis',[from,to]);if(epoch!==S.epoch)return;const d={blocks:r.blocks||[],backlog:r.backlog||[],asOfDisplay:r.asOfDisplay};d.dateText=from===to?reportDateLabel(from):reportDateLabel(from)+' se '+reportDateLabel(to);
-      crmDownload(misPdf(d),'Daily_MIS_'+(from===to?from:from+'_to_'+to)+'.pdf');
+    try{const r=await rpc('getDailyMis',[from,to]);if(epoch!==S.epoch)return;
+      crmDownload(misPdf(r),'Daily_MIS_'+(from===to?from:from+'_to_'+to)+'.pdf');
       notice('excelMessage','PDF download shuru — ek page: kisne kitna kaam kiya + abhi kya atka hai.','ok');
     }catch(e){if(epoch===S.epoch)report('excelMessage',e);}finally{pdfBusy=false;$('generatePdf').disabled=false;}
   });
